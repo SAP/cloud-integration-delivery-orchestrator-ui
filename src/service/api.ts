@@ -1,6 +1,6 @@
 import axios from 'axios'
 import http from './http'
-import type { AnsStatus, ApiEndpoint, Artifact, ArtifactTenantOperation, AppCount, BackfillTechIDResult, BootstrapJob, BootstrapPreview, CentralTmsContext, ConnectivityStatus, CpiTenant, CreateDRFromMismatchRequest, CreateDRFromMismatchResponse, DeliverOpRequest, DeliveryRequest, DeliveryRule, GenerateTRResponse, GitOwnerInfo, GitRepoConfig, GitRepoInfo, JiraConfig, NodeTransportRequest, OperationCondition, OperationsHistoryFilters, OperationsHistoryResponse, Package, PreviewDRResponse, RuntimeArtifact, TmsExtensionOverview, TmsRoutesResponse, TransportNode, TransportRoute, TriggerResult, UserInfo, VersionCompareIncludedPackage, VersionCompareResponse, VersionCompareSummaryItem } from './model'
+import type { AnsStatus, ApiEndpoint, Artifact, ArtifactTenantOperation, AppCount, BackfillTechIDResult, BootstrapJob, BootstrapPreview, CentralTmsContext, ConnectivityStatus, CpiTenant, CreateDRFromMismatchRequest, CreateDRFromMismatchResponse, DeliverOpRequest, DeliveryRequest, DeliveryRule, GenerateTRResponse, GitOwnerInfo, GitRepoConfig, GitRepoInfo, JiraConfig, LabelPlanResult, LabelUsage, NodeTransportRequest, OperationCondition, OperationsHistoryFilters, OperationsHistoryResponse, Package, PreviewDRResponse, RuntimeArtifact, TenantTopologyMembership, TmsExtensionOverview, TmsRoutesResponse, TopologyDetail, TopologyPreview, TopologyRevisionInfo, TopologySummary, TransportNode, TransportRoute, TriggerResult, UserInfo, VersionCompareIncludedPackage, VersionCompareResponse, VersionCompareSummaryItem } from './model'
 import type { AggregateStatus, DeployState, ImportState, RequestState } from './statuses'
 
 export const GetDrCounts = () => {
@@ -86,6 +86,67 @@ export const UpsertCpiTenant = (tenant: CpiTenant) => {
 
 export const DeleteCpiTenant = (id: number) => {
   return http.delete(`/api/v1/cpiTenant/${id}`)
+}
+
+// --- RFC 032 P1: delivery topologies ---
+
+export const GetTopologies = () => {
+  return http.get('/api/v1/deliveryTopology') as Promise<TopologySummary[]>
+}
+
+export const GetTopology = (id: number) => {
+  return http.get(`/api/v1/deliveryTopology/${id}`) as Promise<TopologyDetail>
+}
+
+export const GetTopologyRevisions = (id: number) => {
+  return http.get(`/api/v1/deliveryTopology/${id}/revisions`) as Promise<TopologyRevisionInfo[]>
+}
+
+// Returns raw YAML (raw: no JSON unwrapping); errors still go through the interceptor.
+export const ExportTopologyYaml = (id: number, revision?: number) => {
+  return http.get(`/api/v1/deliveryTopology/${id}/export`, {
+    params: revision ? { revision } : undefined,
+    responseType: 'text',
+    raw: true,
+  }) as Promise<string>
+}
+
+// Create one topology from a single YAML document. Errors are returned inline
+// (silentError) so the import dialog can show the violations.
+export const CreateTopologyYaml = (yaml: string, dryRun: boolean) => {
+  return http.post('/api/v1/deliveryTopology', yaml, {
+    params: { dryRun },
+    headers: { 'Content-Type': 'application/yaml' },
+    silentError: true,
+  }) as Promise<{ dryRun: boolean; result: TopologyPreview }>
+}
+
+export const UpdateTopologyYaml = (id: number, baseRevision: number, yaml: string, dryRun: boolean) => {
+  return http.put(`/api/v1/deliveryTopology/${id}`, yaml, {
+    params: { baseRevision, dryRun },
+    headers: { 'Content-Type': 'application/yaml' },
+    silentError: true,
+  }) as Promise<{ dryRun: boolean; result: TopologyPreview }>
+}
+
+export const DeleteTopology = (id: number) => {
+  return http.delete(`/api/v1/deliveryTopology/${id}`)
+}
+
+export const GetLabelUsage = () => {
+  return http.get('/api/v1/cpiTenant/labels') as Promise<LabelUsage[]>
+}
+
+export const GetTenantTopologies = (tenantId: number) => {
+  return http.get(`/api/v1/cpiTenant/${tenantId}/topologies`) as Promise<TenantTopologyMembership[]>
+}
+
+export const PlanTenantLabels = (tenantId: number, labels: Record<string, string>) => {
+  return http.post(`/api/v1/cpiTenant/${tenantId}/labels/plan`, { labels }, { silentError: true }) as Promise<LabelPlanResult>
+}
+
+export const ApplyTenantLabels = (tenantId: number, labels: Record<string, string>, confirm: boolean) => {
+  return http.put(`/api/v1/cpiTenant/${tenantId}/labels`, { labels, confirm }, { silentError: true }) as Promise<LabelPlanResult>
 }
 
 export const GetDeliveryRules = () => {

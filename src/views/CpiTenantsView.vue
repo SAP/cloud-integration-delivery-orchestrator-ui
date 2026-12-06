@@ -72,7 +72,9 @@
                                 </ui5-text>
 
                                 <ui5-text class="field-label">Name *</ui5-text>
+                                <!-- Name is immutable after creation: topologies reference tenants by name (RFC 032 D31). -->
                                 <ui5-input :value="selectedCpiTenant.Name || ''"
+                                    :readonly="!!selectedCpiTenant.ID"
                                     @input="selectedCpiTenant.Name = $event.target.value"
                                     placeholder="cpi-mmt-dev" style="width: 100%;" />
 
@@ -541,6 +543,17 @@
                         </div>
                     </template>
 
+                    <!-- ── Labels (RFC 032 P1) ── -->
+                    <!-- Mounted only while the dialog is open, so reopening starts from the stored labels. -->
+                    <template v-if="selectedCpiTenant.ID && showManageModal">
+                        <div class="section-divider" />
+                        <tenant-labels-card
+                            :tenant-id="selectedCpiTenant.ID"
+                            :labels="selectedCpiTenant.Labels"
+                            :can-edit="hasScope('CpiTenant.Manage') && hasScope('DeliveryRule.Manage')"
+                            @updated="onLabelsUpdated" />
+                    </template>
+
                 </div>
 
         <ui5-toolbar slot="footer">
@@ -561,6 +574,7 @@
 <script lang="ts">
 import { defineComponent, h } from 'vue'
 import DataTable from '@/components/DataTable.vue'
+import TenantLabelsCard from '@/components/TenantLabelsCard.vue'
 import { cpiTenantColums, type ToolBar, type RowAction } from '@/service/consts'
 import {
     DeleteCpiTenant, GetCpiTenants, UpsertCpiTenant,
@@ -602,7 +616,7 @@ import "@ui5/webcomponents-fiori/dist/WizardStep.js"
 import { useAuth } from '@/composables/useAuth'
 
 export default defineComponent({
-    components: { DataTable },
+    components: { DataTable, TenantLabelsCard },
     setup() {
         const { hasScope } = useAuth()
         return { hasScope }
@@ -797,6 +811,11 @@ export default defineComponent({
             } finally {
                 this.loading = false
             }
+        },
+        onLabelsUpdated(labels: Record<string, string>) {
+            this.selectedCpiTenant.Labels = labels
+            const row = this.cpiTenants.find(t => t.ID === this.selectedCpiTenant.ID)
+            if (row) row.Labels = labels
         },
         async handleDelete(rows: CpiTenant[]) {
             if (rows.length === 0) {

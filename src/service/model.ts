@@ -92,6 +92,8 @@ export interface CpiTenant {
   ID: number
   Name: string
   Group: string
+  // RFC 032 P1: free-form labels matched by topology stage selectors
+  Labels?: Record<string, string> | null
 
   // CF identity fields
   CfApiEndpoint: string
@@ -622,4 +624,147 @@ export interface OperationCondition {
   ArtifactTenantOperationID: number
   State: 'Error' | 'Warn' | 'Success'
   Message: string
+}
+// --- RFC 032 P1: delivery topology ---
+
+export type TransportMode = 'TMS' | 'DIRECT'
+export type Threshold = 'ALL' | 'AT_LEAST_N' | 'ANY'
+
+export interface TopologyIssue {
+  code: string
+  path?: string
+  stage?: string
+  tenants?: string[]
+  message: string
+}
+
+export interface TopologyDocStage {
+  name: string
+  upstream?: string
+  members: { tenants?: string[]; selector?: Record<string, string>; exclude?: string[] }
+  entry?: { requireApproval: boolean }
+  exit?: { threshold: Threshold; n?: number }
+}
+
+export interface TopologyDocument {
+  schemaVersion: number
+  kind: string
+  name: string
+  description?: string
+  transportMode: TransportMode
+  stages: TopologyDocStage[]
+}
+
+export interface PlanMember {
+  tenantId: number
+  tenant: string
+}
+
+export interface PlanStage {
+  name: string
+  role: 'SOURCE' | 'STAGE'
+  upstream?: string
+  entry?: { requireApproval: boolean }
+  exit?: { threshold: Threshold; n?: number }
+  members: PlanMember[]
+}
+
+export interface PlanExclusion {
+  stage: string
+  tenantId?: number
+  tenant: string
+  cause: 'SPEC_EXCLUDE' | 'NOT_READY' | 'UNREACHABLE' | 'NOT_FOUND'
+  detail?: string
+}
+
+export interface ExecutionPlan {
+  planVersion: number
+  origin: { topologyId: number; topologyName: string; revision: number; generatedAt: string }
+  transportMode: TransportMode
+  stages: PlanStage[]
+  report: { excluded?: PlanExclusion[]; warnings?: TopologyIssue[] }
+}
+
+export interface PlanChange {
+  kind: string
+  stage?: string
+  from?: string
+  to?: string
+  tenants?: string[]
+}
+
+export interface TopologyPreview {
+  topologyId?: number
+  name: string
+  revision?: number
+  changed: boolean
+  violations: TopologyIssue[]
+  warnings: TopologyIssue[]
+  plan: ExecutionPlan | null
+  rejections: TopologyIssue[]
+  changes: PlanChange[]
+}
+
+export interface TopologySummary {
+  id: number
+  name: string
+  description: string
+  transportMode: TransportMode
+  currentRevision: number
+  stageCount: number
+  updatedBy: string
+  updatedAt: string
+}
+
+export interface TopologyDetail extends TopologySummary {
+  document: TopologyDocument
+  plan: ExecutionPlan | null
+  violations: TopologyIssue[]
+  rejections: TopologyIssue[]
+}
+
+export interface TopologyRevisionInfo {
+  revision: number
+  createdBy: string
+  createdAt: string
+}
+
+export interface LabelUsage {
+  key: string
+  values: { value: string; count: number }[]
+}
+
+export interface LabelMembershipChange {
+  kind: 'JOIN' | 'LEAVE' | 'MOVE'
+  topologyId: number
+  topology: string
+  fromStage?: string
+  toStage?: string
+}
+
+export interface LabelExecutionChange {
+  topologyId: number
+  topology: string
+  kind: 'MEMBERS_ADDED' | 'MEMBERS_REMOVED'
+  stage: string
+  tenants: string[]
+  excluded?: PlanExclusion[]
+}
+
+export interface LabelPlanResult {
+  labels: Record<string, string>
+  changes: LabelMembershipChange[]
+  executionChanges: LabelExecutionChange[]
+  violations: TopologyIssue[]
+  warnings: TopologyIssue[]
+  requiresConfirm: boolean
+}
+
+export interface TenantTopologyMembership {
+  topologyId: number
+  topology: string
+  transportMode: TransportMode
+  stage: string
+  status: 'MEMBER' | 'NOT_READY' | 'UNREACHABLE'
+  detail?: string
 }

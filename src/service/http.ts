@@ -26,6 +26,8 @@ export interface HttpError {
 declare module 'axios' {
   export interface AxiosRequestConfig {
     silentError?: boolean
+    /** Return the body as is instead of unwrapping the JSON envelope (e.g. YAML downloads). */
+    raw?: boolean
   }
 }
 
@@ -107,6 +109,7 @@ service.interceptors.request.use(
 
 service.interceptors.response.use(
   (response) => {
+    if (response.config.raw) return response.data
     const res = response.data
     if (res.message) window.$toast?.info(res.message)
     return res.data

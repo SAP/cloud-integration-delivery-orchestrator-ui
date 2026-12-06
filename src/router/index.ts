@@ -101,6 +101,12 @@ const router = createRouter({
           meta: { description: 'Manage Delivery Rules', statusCount: deliveryRuleCounts, requiredScope: 'DeliveryRule.Read' }
         },
         {
+          path: 'delivery-topology',
+          name: 'Delivery Topologies',
+          component: () => import('@/views/DeliveryTopologyView.vue'),
+          meta: { description: 'Delivery Stages, Members and Gates', requiredScope: 'DeliveryRule.Read' }
+        },
+        {
           path: 'system-config',
           name: 'System Configuration',
           component: () => import('@/views/SystemConfigView.vue'),
