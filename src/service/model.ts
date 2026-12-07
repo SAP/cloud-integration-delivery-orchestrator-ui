@@ -696,6 +696,7 @@ export interface PlanChange {
 export interface TopologyPreview {
   topologyId?: number
   name: string
+  /** Target version: predicted in dry-run, stored after successful apply. */
   revision?: number
   changed: boolean
   violations: TopologyIssue[]
