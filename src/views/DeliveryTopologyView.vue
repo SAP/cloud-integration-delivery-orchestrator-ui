@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { createTwoFilesPatch } from 'diff'
 import { Diff2HtmlUI } from 'diff2html/lib-esm/ui/js/diff2html-ui-base'
 import 'diff2html/bundles/css/diff2html.min.css'
@@ -13,6 +13,7 @@ import '@ui5/webcomponents/dist/Select.js'
 import '@ui5/webcomponents/dist/Option.js'
 import '@ui5/webcomponents/dist/BusyIndicator.js'
 import '@ui5/webcomponents/dist/Dialog.js'
+import '@ui5/webcomponents/dist/MessageStrip.js'
 import '@ui5/webcomponents/dist/Toolbar.js'
 import '@ui5/webcomponents/dist/ToolbarButton.js'
 import '@ui5/webcomponents-icons/dist/copy.js'
@@ -22,8 +23,11 @@ import TopologyPlanPanel from '@/components/TopologyPlanPanel.vue'
 import TopologyImportDialog from '@/components/TopologyImportDialog.vue'
 import { DeleteTopology, ExportTopologyYaml, GetTopologies, GetTopology, GetTopologyRevisions } from '@/service/api'
 import type { Column, ToolBar } from '@/service/consts'
-import type { TopologyDetail, TopologyRevisionInfo, TopologySummary } from '@/service/model'
+import type { TopologyDetail, TopologyPreview, TopologyRevisionInfo, TopologySummary } from '@/service/model'
 import { useAuth } from '@/composables/useAuth'
+import { isRecord, readStringValue, requestError } from '@/service/topologyGuards'
+import StatusAnnouncement from '@/components/StatusAnnouncement.vue'
+import { useStatusAnnouncement } from '@/composables/useStatusAnnouncement'
 
 const { hasScope } = useAuth()
 const canManage = computed(() => hasScope('DeliveryRule.Manage'))
@@ -37,9 +41,21 @@ const revisions = ref<TopologyRevisionInfo[]>([])
 const diffFrom = ref(0)
 const diffTo = ref(0)
 const diffContainer = ref<HTMLElement | null>(null)
+const error = ref('')
+const { announcement, announce, clearAnnouncement } = useStatusAnnouncement()
+let alive = true
+let selectedId: number | undefined
+let selectionSequence = 0
+let refreshSequence = 0
+let compareSequence = 0
+
+function isSelected(id: number, request: number) {
+  return alive && selectedId === id && selectionSequence === request
+}
 
 const importOpen = ref(false)
 const importForUpdate = ref(false)
+const importTarget = ref<{ id: number; revision: number; yaml: string } | null>(null)
 
 const columns: Column[] = [
   { type: 'selection', multiple: false },
@@ -55,31 +71,61 @@ const toolBars: ToolBar<TopologySummary>[] = [
   { text: 'Delete', func: (rows: TopologySummary[]) => onDelete(rows) },
 ]
 
-async function refresh() {
+async function refresh(announceFailure = true) {
+  const request = ++refreshSequence
   loading.value = true
   try {
-    topologies.value = (await GetTopologies()) ?? []
+    const rows = await GetTopologies()
+    if (!alive || refreshSequence !== request) return false
+    topologies.value = rows ?? []
+    return true
+  } catch (e) {
+    if (alive && refreshSequence === request) {
+      error.value = requestError(e).message
+      if (announceFailure) announce(`Unable to refresh the topology list: ${error.value}`)
+    }
+    return false
   } finally {
-    loading.value = false
+    if (alive && refreshSequence === request) loading.value = false
   }
 }
 
-async function select(row: TopologySummary) {
+async function select(row: TopologySummary, keepAnnouncement = false) {
+  if (!keepAnnouncement) clearAnnouncement()
+  const id = row.id
+  const request = ++selectionSequence
+  selectedId = id
+  compareSequence++
+  selected.value = null
+  yamlText.value = ''
+  revisions.value = []
+  diffContainer.value?.replaceChildren()
+  error.value = ''
   detailLoading.value = true
   try {
-    const [detail, yaml, revs] = await Promise.all([
-      GetTopology(row.id),
-      ExportTopologyYaml(row.id),
-      GetTopologyRevisions(row.id),
+    const [detail, revs] = await Promise.all([
+      GetTopology(id),
+      GetTopologyRevisions(id),
     ])
+    if (!isSelected(id, request)) return
+    // Bind the YAML to the revision that produced the displayed plan, not to
+    // a second independent read of the topology's current revision.
+    const yaml = await ExportTopologyYaml(id, detail.currentRevision)
+    if (!isSelected(id, request)) return
     selected.value = detail
     yamlText.value = yaml
     revisions.value = revs
     diffTo.value = detail.currentRevision
     diffFrom.value = Math.max(1, detail.currentRevision - 1)
     diffContainer.value?.replaceChildren()
+    return detail
+  } catch (e) {
+    if (isSelected(id, request)) {
+      error.value = requestError(e).message
+      announce(`Unable to load topology details: ${error.value}`)
+    }
   } finally {
-    detailLoading.value = false
+    if (isSelected(id, request)) detailLoading.value = false
   }
 }
 
@@ -97,37 +143,101 @@ async function confirmDelete() {
   const row = pendingDelete.value
   pendingDelete.value = null
   if (!row) return
-  await DeleteTopology(row.id)
-  if (selected.value?.id === row.id) selected.value = null
-  await refresh()
+  clearAnnouncement()
+  try {
+    await DeleteTopology(row.id)
+    if (!alive) return
+    if (selectedId === row.id) {
+      selectionSequence++
+      compareSequence++
+      selectedId = undefined
+      selected.value = null
+      yamlText.value = ''
+      revisions.value = []
+      detailLoading.value = false
+    }
+    await refresh()
+  } catch (e) {
+    if (alive) {
+      error.value = requestError(e).message
+      announce(`Topology was not deleted: ${error.value}`)
+    }
+  }
 }
 
 // The topology changed under the import dialog: reload it so the dialog
 // retries against the latest revision while keeping the user's YAML.
 async function onConflict() {
-  if (selected.value) await select(selected.value)
+  const target = importTarget.value
+  if (!target) return
+  clearAnnouncement()
+  try {
+    const detail = selectedId === target.id && selected.value
+      ? await select(selected.value)
+      : await GetTopology(target.id)
+    if (alive && importTarget.value === target && detail) importTarget.value = { ...target, revision: detail.currentRevision }
+  } catch (e) {
+    if (alive && importTarget.value === target) {
+      error.value = requestError(e).message
+      announce(`Unable to refresh the topology used by the import: ${error.value}`)
+    }
+  }
 }
 
 function openCreate() {
+  clearAnnouncement()
   importForUpdate.value = false
+  importTarget.value = null
   importOpen.value = true
 }
 
 function openUpdate() {
+  if (!selected.value) return
+  clearAnnouncement()
   importForUpdate.value = true
+  importTarget.value = { id: selected.value.id, revision: selected.value.currentRevision, yaml: yamlText.value }
   importOpen.value = true
 }
 
-async function onApplied() {
-  const id = selected.value?.id
-  await refresh()
+async function onApplied(result: TopologyPreview) {
+  clearAnnouncement()
+  const originalSelection = selectedId
+  const request = selectionSequence
+  const update = importForUpdate.value
+  const refreshed = await refresh(false)
+  if (!alive || selectionSequence !== request || selectedId !== originalSelection) return
+  const saved = update ? result.changed ? 'Topology updated.' : 'Topology unchanged.' : 'Topology created.'
+  if (!refreshed) {
+    announce(`${saved} The topology list could not be refreshed.`)
+    return
+  }
+  announce(saved)
+  const id = update ? originalSelection : result.topologyId
+  if (id === undefined || (update && result.topologyId !== id)) return
   const row = topologies.value.find(t => t.id === id)
-  if (importForUpdate.value && row) await select(row)
+  if (row) await select(row, true)
 }
 
 async function copyYaml() {
-  await navigator.clipboard.writeText(yamlText.value)
-  window.$toast.success('YAML copied')
+  const id = selectedId
+  const request = selectionSequence
+  const yaml = yamlText.value
+  if (id === undefined || !selected.value) return
+  clearAnnouncement()
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable.')
+    await navigator.clipboard.writeText(yaml)
+    if (isSelected(id, request)) {
+      window.$toast.success('YAML copied')
+      announce('YAML copied.')
+    }
+  } catch (e) {
+    if (isSelected(id, request)) {
+      const message = `Unable to copy YAML: ${requestError(e).message}`
+      window.$toast.error(message)
+      announce(message)
+    }
+  }
 }
 
 function downloadYaml() {
@@ -142,33 +252,60 @@ function downloadYaml() {
 
 async function compare() {
   if (!selected.value || !diffFrom.value || !diffTo.value) return
-  const [a, b] = await Promise.all([
-    ExportTopologyYaml(selected.value.id, diffFrom.value),
-    ExportTopologyYaml(selected.value.id, diffTo.value),
-  ])
-  await nextTick()
-  const container = diffContainer.value
-  if (!container) return
-  container.replaceChildren()
-  const patch = createTwoFilesPatch(`revision ${diffFrom.value}`, `revision ${diffTo.value}`, a, b)
-  new Diff2HtmlUI(container, patch, {
-    outputFormat: 'side-by-side',
-    drawFileList: false,
-    matching: 'words',
-    fileContentToggle: false,
-    highlight: false,
-  }).draw()
+  clearAnnouncement()
+  const id = selected.value.id
+  const selection = selectionSequence
+  const request = ++compareSequence
+  const from = diffFrom.value
+  const to = diffTo.value
+  const current = () => isSelected(id, selection) && compareSequence === request && diffFrom.value === from && diffTo.value === to
+  error.value = ''
+  try {
+    const [a, b] = await Promise.all([ExportTopologyYaml(id, from), ExportTopologyYaml(id, to)])
+    if (!current()) return
+    await nextTick()
+    const container = diffContainer.value
+    if (!current() || !container) return
+    container.replaceChildren()
+    const patch = createTwoFilesPatch(`revision ${from}`, `revision ${to}`, a, b)
+    new Diff2HtmlUI(container, patch, {
+      outputFormat: 'side-by-side',
+      drawFileList: false,
+      matching: 'words',
+      fileContentToggle: false,
+      highlight: false,
+    }).draw()
+  } catch (e) {
+    if (current()) {
+      error.value = requestError(e).message
+      announce(`Unable to compare topology revisions: ${error.value}`)
+    }
+  }
+}
+
+function onRevisionChange(side: 'from' | 'to', event: Event) {
+  if (!('detail' in event) || !isRecord(event.detail)) return
+  const value = readStringValue(event.detail.selectedOption)
+  const revision = Number(value)
+  if (value === undefined || !Number.isInteger(revision) || revision < 1) return
+  clearAnnouncement()
+  if (side === 'from') diffFrom.value = revision
+  else diffTo.value = revision
+  compareSequence++
+  diffContainer.value?.replaceChildren()
 }
 
 onMounted(refresh)
+onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; compareSequence++ })
 </script>
 
 <template>
+  <StatusAnnouncement :message="announcement" />
   <TopologyImportDialog
     :open="importOpen"
-    :topology-id="importForUpdate ? selected?.id : undefined"
-    :base-revision="importForUpdate ? selected?.currentRevision : undefined"
-    :initial-yaml="importForUpdate ? yamlText : ''"
+    :topology-id="importForUpdate ? importTarget?.id : undefined"
+    :base-revision="importForUpdate ? importTarget?.revision : undefined"
+    :initial-yaml="importForUpdate ? importTarget?.yaml : ''"
     @close="importOpen = false"
     @applied="onApplied"
     @conflict="onConflict"
@@ -184,6 +321,8 @@ onMounted(refresh)
       Delete topology <strong>{{ pendingDelete?.name }}</strong>? It disappears from the list and can no longer be
       viewed or exported here; its name becomes free for a new topology.
     </ui5-text>
+    <!-- Native UI5 Web Component slot, not Vue's deprecated slot syntax. -->
+    <!-- eslint-disable-next-line vue/no-deprecated-slot-attribute -->
     <ui5-toolbar slot="footer">
       <ui5-toolbar-button design="Negative" text="Delete" @click="confirmDelete" />
       <ui5-toolbar-button design="Transparent" text="Cancel" @click="pendingDelete = null" />
@@ -203,6 +342,7 @@ onMounted(refresh)
   />
 
   <ui5-busy-indicator v-if="detailLoading" active size="Medium" style="width: 100%; margin-top: 1rem;" />
+  <ui5-message-strip v-if="error" design="Negative" hide-close-button>{{ error }}</ui5-message-strip>
 
   <section v-if="selected && !detailLoading" class="detail">
     <div class="detail-header">
@@ -237,11 +377,11 @@ onMounted(refresh)
           <ui5-text>{{ new Date(r.createdAt).toLocaleString() }} · {{ r.createdBy }}</ui5-text>
         </div>
         <div v-if="revisions.length > 1" class="row compare">
-          <ui5-select @change="diffFrom = Number($event.detail.selectedOption.value)">
+          <ui5-select @change="onRevisionChange('from', $event)">
             <ui5-option v-for="r in revisions" :key="`f${r.revision}`" :value="String(r.revision)" :selected="r.revision === diffFrom">rev {{ r.revision }}</ui5-option>
           </ui5-select>
           <ui5-text>→</ui5-text>
-          <ui5-select @change="diffTo = Number($event.detail.selectedOption.value)">
+          <ui5-select @change="onRevisionChange('to', $event)">
             <ui5-option v-for="r in revisions" :key="`t${r.revision}`" :value="String(r.revision)" :selected="r.revision === diffTo">rev {{ r.revision }}</ui5-option>
           </ui5-select>
           <ui5-button @click="compare">Compare</ui5-button>

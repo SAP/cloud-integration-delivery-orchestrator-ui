@@ -14,9 +14,9 @@ const props = defineProps<{
 }>()
 
 // Stages arrive parents-first; depth is derived from the upstream chain.
-const stages = computed(() => {
+const stages = computed<{ stage: PlanStage; depth: number; excluded: PlanExclusion[] }[]>(() => {
   const plan = props.plan
-  if (!plan) return [] as { stage: PlanStage; depth: number; excluded: PlanExclusion[] }[]
+  if (!plan) return []
   const depth: Record<string, number> = {}
   return plan.stages.map(s => {
     depth[s.name] = s.upstream ? (depth[s.upstream] ?? 0) + 1 : 0

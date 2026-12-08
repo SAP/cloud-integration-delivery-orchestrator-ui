@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import '@ui5/webcomponents/dist/Input.js'
 import '@ui5/webcomponents/dist/SuggestionItem.js'
 import '@ui5/webcomponents/dist/Button.js'
@@ -10,8 +10,11 @@ import '@ui5/webcomponents/dist/Text.js'
 import '@ui5/webcomponents-icons/dist/decline.js'
 import '@ui5/webcomponents-icons/dist/add.js'
 import { ApplyTenantLabels, GetLabelUsage, GetTenantTopologies, PlanTenantLabels } from '@/service/api'
-import type { HttpError } from '@/service/http'
+import { isLabelPlanResult, isRecord, readStringValue, requestError } from '@/service/topologyGuards'
 import type { LabelPlanResult, LabelUsage, TenantTopologyMembership } from '@/service/model'
+import StatusAnnouncement from './StatusAnnouncement.vue'
+import { useStatusAnnouncement } from '@/composables/useStatusAnnouncement'
+import { labelPreviewStatus } from '@/service/topologyStatus'
 
 // Labels are edited through plan → confirm → apply (RFC 032 P1 Decision 8).
 // Editing requires CpiTenant.Manage + DeliveryRule.Manage (D8).
@@ -27,15 +30,30 @@ type Row = { key: string; value: string }
 
 const rows = ref<Row[]>([])
 const usage = ref<LabelUsage[]>([])
+const usageReady = ref(false)
+const savedLabels = ref<Record<string, string>>({})
 const memberships = ref<TenantTopologyMembership[]>([])
 const plan = ref<LabelPlanResult | null>(null)
 const plannedFor = ref('')
 const confirmMove = ref(false)
 const error = ref('')
 const busy = ref(false)
+const { announcement, announce, clearAnnouncement } = useStatusAnnouncement()
+let generation = 0
+let requestSequence = 0
+
+function rowsFor(labels: Record<string, string>) {
+  return Object.entries(labels).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => ({ key, value }))
+}
+
+function isCurrent(tenantId: number, epoch: number, request: number) {
+  return tenantId === props.tenantId && epoch === generation && request === requestSequence
+}
 
 function reset() {
-  rows.value = Object.entries(props.labels ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => ({ key, value }))
+  clearAnnouncement()
+  savedLabels.value = { ...(props.labels ?? {}) }
+  rows.value = rowsFor(props.labels ?? {})
   plan.value = null
   plannedFor.value = ''
   confirmMove.value = false
@@ -43,14 +61,33 @@ function reset() {
 }
 
 async function load() {
+  const tenantId = props.tenantId
+  const epoch = ++generation
+  const request = ++requestSequence
   reset()
-  const [u, m] = await Promise.all([GetLabelUsage(), GetTenantTopologies(props.tenantId)])
-  usage.value = u ?? []
-  memberships.value = m ?? []
+  usage.value = []
+  usageReady.value = false
+  memberships.value = []
+  busy.value = true
+  try {
+    const [u, m] = await Promise.all([GetLabelUsage(), GetTenantTopologies(tenantId)])
+    if (!isCurrent(tenantId, epoch, request)) return
+    usage.value = u ?? []
+    usageReady.value = Array.isArray(u)
+    memberships.value = m ?? []
+  } catch (e) {
+    if (isCurrent(tenantId, epoch, request)) {
+      error.value = requestError(e).message
+      announce(`Unable to load label usage and membership: ${error.value}`)
+    }
+  } finally {
+    if (isCurrent(tenantId, epoch, request)) busy.value = false
+  }
 }
 
 watch(() => props.tenantId, load)
 onMounted(load)
+onBeforeUnmount(() => { generation++; requestSequence++ })
 
 const current = computed<Record<string, string>>(() => {
   const out: Record<string, string> = {}
@@ -70,67 +107,154 @@ const duplicateKeys = computed(() => {
     return false
   })
 })
+const valueWithoutKey = computed(() => rows.value.some(r => !r.key.trim() && !!r.value.trim()))
 const canApply = computed(() =>
   !busy.value && plan.value !== null && plannedFor.value === currentKey.value &&
-  plan.value.violations.length === 0 && (!plan.value.requiresConfirm || confirmMove.value),
+  !duplicateKeys.value && !valueWithoutKey.value && plan.value.violations.length === 0 && (!plan.value.requiresConfirm || confirmMove.value),
 )
 
-function valuesFor(key: string) {
-  return usage.value.find(u => u.key === key.trim())?.values ?? []
+const usageByKey = computed(() => new Map(usage.value.map((item): [string, LabelUsage] => [item.key, item])))
+
+function keysFor(input: string) {
+  const query = input.trim().toLowerCase()
+  return usage.value.filter(item => item.key.toLowerCase().includes(query))
+}
+
+function valuesFor(key: string, input: string) {
+  const query = input.trim().toLowerCase()
+  return (usageByKey.value.get(key.trim())?.values ?? []).filter(item => item.value.toLowerCase().includes(query))
+}
+
+function isNewValue(row: Row) {
+  if (!usageReady.value || busy.value || duplicateKeys.value || valueWithoutKey.value ||
+    (plan.value !== null && plannedFor.value === currentKey.value)) return false
+  const key = row.key.trim()
+  const value = row.value.trim()
+  if (!key || (Object.prototype.hasOwnProperty.call(savedLabels.value, key) && savedLabels.value[key] === value)) return false
+  return !(usageByKey.value.get(key)?.values.some(item => item.value === value && item.count > 0) ?? false)
 }
 
 function addRow() {
+  clearAnnouncement()
   rows.value.push({ key: '', value: '' })
 }
 
 function removeRow(i: number) {
+  clearAnnouncement()
   rows.value.splice(i, 1)
 }
 
-function onFailure(e: unknown) {
-  const err = e as HttpError
-  if (err.data?.code === 'LABELS_CHANGED') {
+function onKeyInput(row: Row, event: Event) {
+  const value = readStringValue(event.target)
+  if (value !== undefined) { clearAnnouncement(); row.key = value }
+}
+
+function onValueInput(row: Row, event: Event) {
+  const value = readStringValue(event.target)
+  if (value !== undefined) { clearAnnouncement(); row.value = value }
+}
+
+function onConfirmChange(event: Event) {
+  if (isRecord(event.target) && typeof event.target.checked === 'boolean') confirmMove.value = event.target.checked
+}
+
+function onFailure(e: unknown, submittedKey: string, action: 'preview' | 'apply') {
+  const err = requestError(e)
+  if (err.code === 'LABELS_CHANGED') {
     // Someone else changed the labels after this plan: it is stale, preview again.
     plan.value = null
     plannedFor.value = ''
-  } else if (err.data?.errors) {
-    plan.value = err.data.errors as LabelPlanResult
+  } else if (isLabelPlanResult(err.details)) {
+    plan.value = err.details
+    plannedFor.value = submittedKey
+  } else {
+    plan.value = null
+    plannedFor.value = ''
   }
   error.value = err.message
+  announce(`${action === 'apply' ? 'Labels were not saved' : 'Label preview failed'}: ${err.message}`)
 }
 
 async function preview() {
+  if (busy.value) return
+  clearAnnouncement()
+  if (valueWithoutKey.value) {
+    error.value = 'A label value must have a key. Complete or remove the row.'
+    announce(error.value)
+    return
+  }
   if (duplicateKeys.value) {
     error.value = 'Each label key may appear only once.'
+    announce(error.value)
     return
   }
   busy.value = true
   error.value = ''
+  plan.value = null
+  plannedFor.value = ''
+  const tenantId = props.tenantId
+  const epoch = generation
+  const request = ++requestSequence
+  const submitted = { ...current.value }
+  const submittedKey = currentKey.value
   try {
-    plan.value = await PlanTenantLabels(props.tenantId, current.value)
-    plannedFor.value = currentKey.value
+    const result = await PlanTenantLabels(tenantId, submitted)
+    if (!isCurrent(tenantId, epoch, request)) return
+    if (!isLabelPlanResult(result)) throw new Error('Invalid label preview response.')
+    plan.value = result
+    plannedFor.value = submittedKey
     confirmMove.value = false
+    const stale = submittedKey !== currentKey.value || valueWithoutKey.value || duplicateKeys.value
+    announce(labelPreviewStatus(result) + (stale ? ' Labels changed while previewing. Preview again before applying.' : ''))
   } catch (e) {
-    onFailure(e)
+    if (isCurrent(tenantId, epoch, request)) onFailure(e, submittedKey, 'preview')
   } finally {
-    busy.value = false
+    if (isCurrent(tenantId, epoch, request)) busy.value = false
   }
 }
 
 async function apply() {
+  if (!canApply.value) return
+  clearAnnouncement()
+  const tenantId = props.tenantId
+  const epoch = generation
+  const request = ++requestSequence
+  const submitted = { ...current.value }
+  const submittedKey = currentKey.value
+  const submittedRows = JSON.stringify(rows.value)
+  const confirm = confirmMove.value
   busy.value = true
   error.value = ''
   try {
-    const res = await ApplyTenantLabels(props.tenantId, current.value, confirmMove.value)
-    window.$toast.success('Labels updated')
-    emit('updated', res.labels)
-    memberships.value = (await GetTenantTopologies(props.tenantId)) ?? []
+    const res = await ApplyTenantLabels(tenantId, submitted, confirm)
+    if (!isCurrent(tenantId, epoch, request)) return
+    if (!isLabelPlanResult(res)) throw new Error('Invalid label apply response.')
+    const unchanged = JSON.stringify(rows.value) === submittedRows
+    savedLabels.value = { ...res.labels }
+    usageReady.value = false
+    if (unchanged) rows.value = rowsFor(res.labels)
     plan.value = null
     plannedFor.value = ''
+    confirmMove.value = false
+    emit('updated', res.labels)
+    window.$toast.success(unchanged ? 'Labels updated' : 'Labels updated. Preview your remaining edits before applying.')
+    try {
+      const [u, m] = await Promise.all([GetLabelUsage(), GetTenantTopologies(tenantId)])
+      if (!isCurrent(tenantId, epoch, request)) return
+      usage.value = u ?? []
+      usageReady.value = Array.isArray(u)
+      memberships.value = m ?? []
+      announce(unchanged ? 'Labels saved.' : 'Labels saved. Additional edits still need a preview.')
+    } catch (e) {
+      if (isCurrent(tenantId, epoch, request)) {
+        error.value = `Labels were saved, but refreshing their usage and membership failed: ${requestError(e).message}`
+        announce(error.value)
+      }
+    }
   } catch (e) {
-    onFailure(e)
+    if (isCurrent(tenantId, epoch, request)) onFailure(e, submittedKey, 'apply')
   } finally {
-    busy.value = false
+    if (isCurrent(tenantId, epoch, request)) busy.value = false
   }
 }
 
@@ -144,6 +268,7 @@ const statusDesign: Record<string, string> = { MEMBER: 'Positive', NOT_READY: 'C
 
 <template>
   <div class="labels-card">
+    <StatusAnnouncement :message="announcement" />
     <div class="header">
       <ui5-text class="title">Labels</ui5-text>
       <ui5-text class="muted">(matched by topology stage selectors)</ui5-text>
@@ -157,15 +282,18 @@ const statusDesign: Record<string, string> = { MEMBER: 'Positive', NOT_READY: 'C
     <template v-else>
       <div v-for="(r, i) in rows" :key="i" class="label-row">
         <ui5-input :value="r.key" placeholder="key" show-suggestions
-          @input="r.key = ($event.target as HTMLInputElement).value">
-          <ui5-suggestion-item v-for="u in usage" :key="u.key" :text="u.key" />
+          @input="onKeyInput(r, $event)" @change="onKeyInput(r, $event)">
+          <ui5-suggestion-item v-for="u in keysFor(r.key)" :key="u.key" :text="u.key" />
         </ui5-input>
         <ui5-text>=</ui5-text>
         <ui5-input :value="r.value" placeholder="value" show-suggestions
-          @input="r.value = ($event.target as HTMLInputElement).value">
-          <ui5-suggestion-item v-for="v in valuesFor(r.key)" :key="v.value" :text="v.value" :additional-text="`${v.count}`" />
+          @input="onValueInput(r, $event)" @change="onValueInput(r, $event)">
+          <ui5-suggestion-item v-for="v in valuesFor(r.key, r.value)" :key="v.value" :text="v.value" :additional-text="`${v.count}`" />
         </ui5-input>
         <ui5-button icon="decline" design="Transparent" tooltip="Remove" @click="removeRow(i)" />
+        <ui5-text v-if="isNewValue(r)" class="new-value-hint">
+          New value suggested by loaded usage. Preview checks the current state.
+        </ui5-text>
       </div>
       <div class="actions">
         <ui5-button icon="add" design="Transparent" @click="addRow">Add label</ui5-button>
@@ -203,7 +331,7 @@ const statusDesign: Record<string, string> = { MEMBER: 'Positive', NOT_READY: 'C
         <ui5-text v-if="plan.changes.length === 0 && !plan.executionChanges?.length && plan.violations.length === 0" class="muted">No topology membership changes.</ui5-text>
         <ui5-checkbox v-if="plan.requiresConfirm" :checked="confirmMove"
           text="I confirm moving this tenant across stages"
-          @change="confirmMove = ($event.target as HTMLInputElement).checked" />
+          @change="onConfirmChange" />
       </template>
     </template>
 
@@ -225,7 +353,8 @@ const statusDesign: Record<string, string> = { MEMBER: 'Positive', NOT_READY: 'C
 .subtitle { font-weight: bold; }
 .muted { font-size: 0.8rem; color: var(--sapContent_LabelColor); }
 .tags { display: flex; flex-wrap: wrap; gap: 0.25rem; }
-.label-row { display: flex; align-items: center; gap: 0.5rem; }
+.label-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
+.new-value-hint { grid-column: 3 / -1; font-size: 0.8rem; color: var(--sapContent_LabelColor); }
 .actions { display: flex; gap: 0.5rem; }
 .change { display: flex; gap: 0.5rem; align-items: center; font-size: 0.85rem; }
 .execution-changes { display: flex; flex-direction: column; gap: 0.5rem; }

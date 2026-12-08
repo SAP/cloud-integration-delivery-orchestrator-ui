@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import '@ui5/webcomponents/dist/Dialog.js'
 import '@ui5/webcomponents/dist/TextArea.js'
 import '@ui5/webcomponents/dist/Toolbar.js'
@@ -9,8 +9,11 @@ import '@ui5/webcomponents/dist/Text.js'
 import '@ui5/webcomponents/dist/Tag.js'
 import TopologyPlanPanel from '@/components/TopologyPlanPanel.vue'
 import { CreateTopologyYaml, UpdateTopologyYaml } from '@/service/api'
-import type { HttpError } from '@/service/http'
+import { isTopologyPreview, readStringValue, requestError } from '@/service/topologyGuards'
 import type { TopologyPreview } from '@/service/model'
+import StatusAnnouncement from './StatusAnnouncement.vue'
+import { useStatusAnnouncement } from '@/composables/useStatusAnnouncement'
+import { topologyPreviewStatus } from '@/service/topologyStatus'
 
 // Without topologyId the dialog creates a topology; with topologyId it writes
 // a new revision of that topology. Either way the YAML holds one document.
@@ -32,63 +35,140 @@ const preview = ref<TopologyPreview | null>(null)
 const error = ref('')
 const busy = ref(false)
 const previewedYaml = ref<string | null>(null)
+const fileInputId = useId()
+const { announcement, announce, clearAnnouncement } = useStatusAnnouncement()
+let generation = 0
+let requestSequence = 0
+let fileSequence = 0
 
-watch(() => props.open, open => {
-  if (!open) return
-  yaml.value = props.initialYaml ?? ''
+function invalidate() {
+  requestSequence++
+  busy.value = false
   preview.value = null
-  error.value = ''
   previewedYaml.value = null
-})
+}
 
-const isUpdate = computed(() => !!props.topologyId)
+watch([() => props.open, () => props.topologyId], () => {
+  clearAnnouncement()
+  generation++
+  fileSequence++
+  invalidate()
+  error.value = ''
+  if (props.open) yaml.value = props.initialYaml ?? ''
+}, { immediate: true })
+watch(() => props.baseRevision, invalidate)
+onBeforeUnmount(() => { generation++; requestSequence++; fileSequence++ })
+
+function close() {
+  clearAnnouncement()
+  generation++
+  fileSequence++
+  invalidate()
+  emit('close')
+}
+
+function isCurrent(epoch: number, request: number) {
+  return props.open && generation === epoch && requestSequence === request
+}
+
+function onYamlInput(event: Event) {
+  const value = readStringValue(event.target)
+  if (value === undefined) return
+  clearAnnouncement()
+  fileSequence++
+  yaml.value = value
+}
+
+const isUpdate = computed(() => props.topologyId !== undefined)
+const validUpdate = computed(() => !isUpdate.value ||
+  (Number.isInteger(props.topologyId) && (props.topologyId ?? 0) > 0 && Number.isInteger(props.baseRevision) && (props.baseRevision ?? 0) > 0),
+)
 const canApply = computed(() =>
-  !busy.value &&
+  !busy.value && validUpdate.value &&
   previewedYaml.value === yaml.value &&
   preview.value !== null &&
   preview.value.violations.length === 0,
 )
 
 async function submit(dryRun: boolean) {
-  if (!yaml.value.trim()) {
-    error.value = 'Paste or upload a YAML document first.'
+  if (busy.value || !props.open) return
+  clearAnnouncement()
+  if (!validUpdate.value) {
+    error.value = 'A valid topology ID and base revision are required before previewing an update.'
+    announce(error.value)
     return
   }
+  if (!dryRun && !canApply.value) return
+  const submittedYaml = yaml.value
+  const topologyId = props.topologyId
+  const baseRevision = props.baseRevision
+  if (!submittedYaml.trim()) {
+    error.value = 'Paste or upload a YAML document first.'
+    announce(error.value)
+    return
+  }
+  const epoch = generation
+  const request = ++requestSequence
   busy.value = true
   error.value = ''
+  if (dryRun) {
+    preview.value = null
+    previewedYaml.value = null
+  }
   try {
-    const result = isUpdate.value
-      ? (await UpdateTopologyYaml(props.topologyId!, props.baseRevision!, yaml.value, dryRun)).result
-      : (await CreateTopologyYaml(yaml.value, dryRun)).result
-    preview.value = result
+    const response = topologyId !== undefined && baseRevision !== undefined
+      ? await UpdateTopologyYaml(topologyId, baseRevision, submittedYaml, dryRun)
+      : await CreateTopologyYaml(submittedYaml, dryRun)
+    if (!isCurrent(epoch, request)) return
+    if (!isTopologyPreview(response.result)) throw new Error('Invalid topology preview response.')
+    preview.value = response.result
     if (dryRun) {
-      previewedYaml.value = yaml.value
+      previewedYaml.value = submittedYaml
+      announce(topologyPreviewStatus(response.result, topologyId !== undefined) +
+        (yaml.value !== submittedYaml ? ' YAML changed while previewing. Preview again before applying.' : ''), () => isCurrent(epoch, request))
     } else {
-      emit('applied', result)
-      emit('close')
+      emit('applied', response.result)
+      close()
     }
   } catch (e) {
-    const err = e as HttpError
+    if (!isCurrent(epoch, request)) return
+    const err = requestError(e)
     previewedYaml.value = null
-    if (err.status === 409 && err.data?.code === 'TOPOLOGY_REVISION_CONFLICT') {
+    if (err.status === 409 && err.code === 'TOPOLOGY_REVISION_CONFLICT') {
       preview.value = null
       error.value = 'The topology has been modified by someone else. The latest revision was loaded; your YAML is kept — preview again before applying.'
+      announce('The topology changed. Your YAML was kept. Preview again before applying.')
       emit('conflict')
       return
     }
-    const details = err.data?.errors
-    preview.value = details && typeof details === 'object' && !Array.isArray(details)
-      ? details as TopologyPreview
-      : null
+    preview.value = isTopologyPreview(err.details) ? err.details : null
+    if (preview.value) previewedYaml.value = submittedYaml
     error.value = err.message
+    announce(`${dryRun ? 'Topology preview failed' : 'Topology was not saved'}: ${err.message}`)
   } finally {
-    busy.value = false
+    if (isCurrent(epoch, request)) busy.value = false
   }
 }
 
-async function onFile(ev: Event) {
-  const file = (ev.target as HTMLInputElement).files?.[0]
-  if (file) yaml.value = await file.text()
+async function onFile(event: Event) {
+  const input = event.target
+  if (!(input instanceof HTMLInputElement)) return
+  const file = input.files?.[0]
+  input.value = '' // Capture the File first, then allow reselecting the same file.
+  if (!file) return
+  clearAnnouncement()
+  const epoch = generation
+  const request = ++fileSequence
+  error.value = ''
+  try {
+    const text = await file.text()
+    if (props.open && generation === epoch && fileSequence === request) yaml.value = text
+  } catch (e) {
+    if (props.open && generation === epoch && fileSequence === request) {
+      error.value = `Unable to read the YAML file: ${requestError(e).message}`
+      announce(error.value)
+    }
+  }
 }
 </script>
 
@@ -97,11 +177,13 @@ async function onFile(ev: Event) {
     :header-text="isUpdate ? 'Import YAML as a new revision' : 'Import topology YAML'"
     :open="open"
     style="width: 70%; min-width: 720px;"
-    @close="emit('close')"
+    @close="close"
   >
     <div class="body">
+      <StatusAnnouncement :message="announcement" />
       <div class="row">
-        <input type="file" accept=".yaml,.yml,text/yaml" @change="onFile" />
+        <label :for="fileInputId">Upload YAML</label>
+        <input :id="fileInputId" type="file" accept=".yaml,.yml,text/yaml" @change="onFile" />
         <ui5-text class="hint">
           {{ isUpdate ? 'One document; applying writes a new revision.' : 'One document; applying creates the topology.' }}
         </ui5-text>
@@ -111,7 +193,7 @@ async function onFile(ev: Event) {
         rows="14"
         class="yaml"
         placeholder="schemaVersion: 1&#10;kind: DeliveryTopology&#10;name: ..."
-        @input="yaml = ($event.target as HTMLTextAreaElement).value"
+        @input="onYamlInput"
       />
       <ui5-message-strip v-if="error" design="Negative" hide-close-button>{{ error }}</ui5-message-strip>
       <ui5-message-strip v-if="previewedYaml !== null && previewedYaml !== yaml" design="Warning" hide-close-button>
@@ -122,6 +204,7 @@ async function onFile(ev: Event) {
         <div class="row">
           <ui5-text class="name">{{ preview.name || 'document' }}</ui5-text>
           <ui5-tag v-if="preview.violations.length" design="Negative">invalid</ui5-tag>
+          <ui5-tag v-else-if="previewedYaml !== yaml" design="Critical">stale preview</ui5-tag>
           <ui5-tag v-else-if="isUpdate && !preview.changed" design="Neutral">no change</ui5-tag>
           <ui5-tag v-else design="Positive">valid</ui5-tag>
           <ui5-tag v-if="preview.revision" design="Information">revision {{ preview.revision }}</ui5-tag>
@@ -135,10 +218,12 @@ async function onFile(ev: Event) {
         />
       </div>
     </div>
+    <!-- Native UI5 Web Component slot, not Vue's deprecated slot syntax. -->
+    <!-- eslint-disable-next-line vue/no-deprecated-slot-attribute -->
     <ui5-toolbar slot="footer">
       <ui5-toolbar-button text="Preview" :disabled="busy" @click="submit(true)" />
       <ui5-toolbar-button design="Emphasized" text="Apply" :disabled="!canApply" @click="submit(false)" />
-      <ui5-toolbar-button design="Transparent" text="Cancel" :disabled="busy" @click="emit('close')" />
+      <ui5-toolbar-button design="Transparent" text="Cancel" :disabled="busy" @click="close" />
     </ui5-toolbar>
   </ui5-dialog>
 </template>
