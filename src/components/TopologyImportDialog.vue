@@ -189,7 +189,10 @@ async function onFile(event: Event) {
   error.value = ''
   try {
     const text = await file.text()
-    if (props.open && generation === epoch && fileSequence === request) yaml.value = text
+    if (props.open && generation === epoch && fileSequence === request) {
+      yaml.value = text
+      announce(`Loaded ${file.name}. Preview before applying.`)
+    }
   } catch (e) {
     if (props.open && generation === epoch && fileSequence === request) {
       error.value = `Unable to read the YAML file: ${requestError(e).message}`

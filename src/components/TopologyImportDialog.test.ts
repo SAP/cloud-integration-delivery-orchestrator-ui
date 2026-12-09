@@ -156,6 +156,7 @@ describe('TopologyImportDialog input and request correctness', () => {
     await flushPromises()
     expect(text).toHaveBeenCalledTimes(2)
     expect(wrapper.find('ui5-textarea').attributes('value')).toBe('second')
+    expect(wrapper.find('[role="status"]').text()).toContain('Loaded topology.yaml')
     wrapper.unmount()
   })
 
