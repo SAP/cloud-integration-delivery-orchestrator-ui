@@ -48,14 +48,28 @@ let selectedId: number | undefined
 let selectionSequence = 0
 let refreshSequence = 0
 let compareSequence = 0
+let conflictSequence = 0
 
 function isSelected(id: number, request: number) {
   return alive && selectedId === id && selectionSequence === request
 }
 
+function clearSelection() {
+  selectionSequence++
+  compareSequence++
+  selectedId = undefined
+  selected.value = null
+  yamlText.value = ''
+  revisions.value = []
+  diffContainer.value?.replaceChildren()
+  detailLoading.value = false
+}
+
 const importOpen = ref(false)
 const importForUpdate = ref(false)
 const importTarget = ref<{ id: number; revision: number; yaml: string } | null>(null)
+const conflictReloading = ref(false)
+const conflictError = ref('')
 
 const columns: Column[] = [
   { type: 'selection', multiple: false },
@@ -73,6 +87,7 @@ const toolBars: ToolBar<TopologySummary>[] = [
 
 async function refresh(announceFailure = true) {
   const request = ++refreshSequence
+  error.value = ''
   loading.value = true
   try {
     const rows = await GetTopologies()
@@ -90,7 +105,7 @@ async function refresh(announceFailure = true) {
   }
 }
 
-async function select(row: TopologySummary, keepAnnouncement = false) {
+async function select(row: TopologySummary, keepAnnouncement = false, preloaded?: TopologyDetail) {
   if (!keepAnnouncement) clearAnnouncement()
   const id = row.id
   const request = ++selectionSequence
@@ -104,7 +119,7 @@ async function select(row: TopologySummary, keepAnnouncement = false) {
   detailLoading.value = true
   try {
     const [detail, revs] = await Promise.all([
-      GetTopology(id),
+      preloaded ? Promise.resolve(preloaded) : GetTopology(id),
       GetTopologyRevisions(id),
     ])
     if (!isSelected(id, request)) return
@@ -144,18 +159,11 @@ async function confirmDelete() {
   pendingDelete.value = null
   if (!row) return
   clearAnnouncement()
+  error.value = ''
   try {
     await DeleteTopology(row.id)
     if (!alive) return
-    if (selectedId === row.id) {
-      selectionSequence++
-      compareSequence++
-      selectedId = undefined
-      selected.value = null
-      yamlText.value = ''
-      revisions.value = []
-      detailLoading.value = false
-    }
+    if (selectedId === row.id) clearSelection()
     await refresh()
   } catch (e) {
     if (alive) {
@@ -165,27 +173,51 @@ async function confirmDelete() {
   }
 }
 
-// The topology changed under the import dialog: reload it so the dialog
-// retries against the latest revision while keeping the user's YAML.
+// The topology changed under the import dialog: fetch the latest detail
+// directly so reload failures (including 404 after a concurrent delete) surface
+// inside the dialog instead of being swallowed by select().
 async function onConflict() {
   const target = importTarget.value
   if (!target) return
+  const epoch = ++conflictSequence
+  conflictReloading.value = true
+  conflictError.value = ''
   clearAnnouncement()
   try {
-    const detail = selectedId === target.id && selected.value
-      ? await select(selected.value)
-      : await GetTopology(target.id)
-    if (alive && importTarget.value === target && detail) importTarget.value = { ...target, revision: detail.currentRevision }
-  } catch (e) {
-    if (alive && importTarget.value === target) {
-      error.value = requestError(e).message
-      announce(`Unable to refresh the topology used by the import: ${error.value}`)
+    const detail = await GetTopology(target.id)
+    if (!alive || conflictSequence !== epoch || importTarget.value !== target) return
+    importTarget.value = { ...target, revision: detail.currentRevision }
+    if (selectedId === target.id) {
+      void select(detail, true, detail)
     }
+  } catch (e) {
+    if (!alive || conflictSequence !== epoch || importTarget.value !== target) return
+    const err = requestError(e)
+    if (err.status === 404 || err.code === 'TOPOLOGY_NOT_FOUND') {
+      if (selectedId === target.id) clearSelection()
+      void refresh(false)
+      conflictError.value = 'This topology no longer exists (it may have been deleted). Your YAML is kept — copy it or create a new topology instead.'
+    } else {
+      conflictError.value = `The topology changed, but loading the latest revision failed: ${err.message}. Your YAML is kept.`
+    }
+  } finally {
+    if (alive && conflictSequence === epoch) conflictReloading.value = false
   }
+}
+
+function closeImport() {
+  conflictSequence++
+  importOpen.value = false
+  importTarget.value = null
+  conflictReloading.value = false
+  conflictError.value = ''
 }
 
 function openCreate() {
   clearAnnouncement()
+  conflictSequence++
+  conflictReloading.value = false
+  conflictError.value = ''
   importForUpdate.value = false
   importTarget.value = null
   importOpen.value = true
@@ -194,6 +226,9 @@ function openCreate() {
 function openUpdate() {
   if (!selected.value) return
   clearAnnouncement()
+  conflictSequence++
+  conflictReloading.value = false
+  conflictError.value = ''
   importForUpdate.value = true
   importTarget.value = { id: selected.value.id, revision: selected.value.currentRevision, yaml: yamlText.value }
   importOpen.value = true
@@ -296,7 +331,7 @@ function onRevisionChange(side: 'from' | 'to', event: Event) {
 }
 
 onMounted(refresh)
-onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; compareSequence++ })
+onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; compareSequence++; conflictSequence++ })
 </script>
 
 <template>
@@ -306,7 +341,9 @@ onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; c
     :topology-id="importForUpdate ? importTarget?.id : undefined"
     :base-revision="importForUpdate ? importTarget?.revision : undefined"
     :initial-yaml="importForUpdate ? importTarget?.yaml : ''"
-    @close="importOpen = false"
+    :conflict-reloading="conflictReloading"
+    :conflict-error="conflictError"
+    @close="closeImport"
     @applied="onApplied"
     @conflict="onConflict"
   />

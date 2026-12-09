@@ -108,9 +108,12 @@ const duplicateKeys = computed(() => {
   })
 })
 const valueWithoutKey = computed(() => rows.value.some(r => !r.key.trim() && !!r.value.trim()))
+const previewStale = computed(() =>
+  plan.value !== null && (plannedFor.value !== currentKey.value || valueWithoutKey.value || duplicateKeys.value),
+)
 const canApply = computed(() =>
-  !busy.value && plan.value !== null && plannedFor.value === currentKey.value &&
-  !duplicateKeys.value && !valueWithoutKey.value && plan.value.violations.length === 0 && (!plan.value.requiresConfirm || confirmMove.value),
+  !busy.value && plan.value !== null && !previewStale.value &&
+  plan.value.violations.length === 0 && (!plan.value.requiresConfirm || confirmMove.value),
 )
 
 const usageByKey = computed(() => new Map(usage.value.map((item): [string, LabelUsage] => [item.key, item])))
@@ -179,11 +182,15 @@ async function preview() {
   if (busy.value) return
   clearAnnouncement()
   if (valueWithoutKey.value) {
+    plan.value = null
+    plannedFor.value = ''
     error.value = 'A label value must have a key. Complete or remove the row.'
     announce(error.value)
     return
   }
   if (duplicateKeys.value) {
+    plan.value = null
+    plannedFor.value = ''
     error.value = 'Each label key may appear only once.'
     announce(error.value)
     return
@@ -302,8 +309,10 @@ const statusDesign: Record<string, string> = { MEMBER: 'Positive', NOT_READY: 'C
       </div>
 
       <ui5-message-strip v-if="error" design="Negative" hide-close-button>{{ error }}</ui5-message-strip>
-      <ui5-message-strip v-if="plan && plannedFor !== currentKey" design="Warning" hide-close-button>
-        Labels changed after the preview. Preview again before applying.
+      <ui5-message-strip v-if="previewStale" design="Warning" hide-close-button>
+        <template v-if="valueWithoutKey">A label value must have a key. Complete or remove the row, then preview again before applying.</template>
+        <template v-else-if="duplicateKeys">Each label key may appear only once. Resolve duplicate keys, then preview again before applying.</template>
+        <template v-else>Labels changed after the preview. Preview again before applying.</template>
       </ui5-message-strip>
 
       <template v-if="plan">

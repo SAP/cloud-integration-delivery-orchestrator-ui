@@ -46,6 +46,24 @@ const checkSessionExpired = (error: any) => {
 }
 
 /**
+ * Parse a JSON object error body that Axios left as a string (for example when
+ * `responseType: 'text'` is used for YAML exports and the server returns a
+ * structured JSON error). Non-JSON strings such as HTML gateway pages are
+ * returned unchanged.
+ */
+export function parseErrorData(data: unknown): unknown {
+  if (typeof data !== 'string') return data
+  const trimmed = data.trim()
+  if (!trimmed.startsWith('{')) return data
+  try {
+    const parsed = JSON.parse(trimmed)
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : data
+  } catch {
+    return data
+  }
+}
+
+/**
  * Classify an axios error into a machine-readable code + retryable hint.
  * Priority: backend `code` field > HTTP status mapping.
  */
@@ -53,7 +71,7 @@ export function classify(error: any): { code: HttpErrorCode; retryable: boolean 
   if (!error.response) return { code: 'NETWORK', retryable: true }
 
   const status = error.response.status
-  const data = error.response.data
+  const data: any = parseErrorData(error.response.data)
 
   // Backend may include a machine-readable `code` field (RFC 019 §6)
   const backendCode: string | undefined =
@@ -90,7 +108,7 @@ export function classify(error: any): { code: HttpErrorCode; retryable: boolean 
  * Priority: backend JSON `.message` > fallback table > axios default string.
  */
 export function pickMessage(error: any, code: HttpErrorCode): string {
-  const data = error.response?.data
+  const data: any = parseErrorData(error.response?.data)
   const isJsonBody = data && typeof data === 'object' && typeof data.message === 'string'
   if (isJsonBody) return data.message
   return HTTP_ERROR_FALLBACKS[code]
@@ -126,7 +144,7 @@ service.interceptors.response.use(
     const httpError: HttpError = {
       message,
       code,
-      data: error.response?.data,
+      data: parseErrorData(error.response?.data),
       status: error.response?.status,
       retryable,
     }

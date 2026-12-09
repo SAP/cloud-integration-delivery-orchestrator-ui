@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { classify, pickMessage } from './http'
+import { AxiosError } from 'axios'
+import http, { classify, parseErrorData, pickMessage } from './http'
 import type { HttpErrorCode } from './httpErrorMessages'
 import { HTTP_ERROR_FALLBACKS } from './httpErrorMessages'
 
@@ -99,6 +100,14 @@ describe('classify', () => {
     const error = { response: { status: 418, data: null } }
     expect(classify(error)).toEqual({ code: 'UNKNOWN', retryable: false })
   })
+
+  it('parses JSON string error bodies returned under responseType text', () => {
+    const serverErr = { response: { status: 500, data: JSON.stringify({ message: 'encode failed' }) } }
+    expect(classify(serverErr)).toEqual({ code: 'BACKEND_ERROR', retryable: false })
+
+    const codeErr = { response: { status: 409, data: JSON.stringify({ code: 'SNAPSHOT_ORPHANED', message: 'gone' }) } }
+    expect(classify(codeErr)).toEqual({ code: 'SNAPSHOT_ORPHANED', retryable: false })
+  })
 })
 
 // --- pickMessage() ---
@@ -107,6 +116,17 @@ describe('pickMessage', () => {
   it('returns backend message when response data is JSON with message field', () => {
     const error = { response: { data: { message: 'failed to get configs: db timeout' } } }
     expect(pickMessage(error, 'BACKEND_ERROR')).toBe('failed to get configs: db timeout')
+  })
+
+  it('returns backend message when response data is a JSON string (e.g. responseType text)', () => {
+    const error = { response: { data: JSON.stringify({ code: 'TOPOLOGY_REVISION_NOT_FOUND', message: 'topology revision not found: topology 1, revision 9' }) } }
+    expect(pickMessage(error, 'NOT_FOUND')).toBe('topology revision not found: topology 1, revision 9')
+  })
+
+  it('returns fallback when response data is malformed JSON string', () => {
+    const error = { response: { data: '{not valid json' } }
+    expect(pickMessage(error, 'NOT_FOUND')).toBe(HTTP_ERROR_FALLBACKS.NOT_FOUND)
+    expect(parseErrorData('{not valid json')).toBe('{not valid json')
   })
 
   it('returns fallback when response data is HTML string (non-JSON 5xx)', () => {
@@ -175,5 +195,30 @@ describe('dedupedToastError', () => {
     dedupedToastError('key2', 'msg2')
     dedupedToastError('key3', 'msg3')
     expect(window.$toast!.error).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('http raw text error interception', () => {
+  it('extracts backend code and message from JSON error strings on text responses', async () => {
+    const err = await http.get('/api/v1/deliveryTopology/1/export', {
+      responseType: 'text',
+      raw: true,
+      silentError: true,
+      adapter: async (config) => {
+        const response = {
+          status: 404,
+          statusText: 'Not Found',
+          headers: { 'content-type': 'application/json' },
+          config,
+          data: JSON.stringify({ code: 'TOPOLOGY_REVISION_NOT_FOUND', message: 'topology revision not found: topology 1, revision 9' }),
+        }
+        throw new AxiosError('Request failed with status code 404', AxiosError.ERR_BAD_REQUEST, config, undefined, response)
+      },
+    }).catch(e => e)
+
+    expect(err.status).toBe(404)
+    expect(err.code).toBe('NOT_FOUND')
+    expect(err.message).toBe('topology revision not found: topology 1, revision 9')
+    expect(err.data).toEqual({ code: 'TOPOLOGY_REVISION_NOT_FOUND', message: 'topology revision not found: topology 1, revision 9' })
   })
 })

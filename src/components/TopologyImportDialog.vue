@@ -22,6 +22,8 @@ const props = defineProps<{
   topologyId?: number
   baseRevision?: number
   initialYaml?: string
+  conflictReloading?: boolean
+  conflictError?: string
 }>()
 
 const emit = defineEmits<{
@@ -34,6 +36,7 @@ const yaml = ref('')
 const preview = ref<TopologyPreview | null>(null)
 const error = ref('')
 const busy = ref(false)
+const conflictPending = ref(false)
 const previewedYaml = ref<string | null>(null)
 const fileInputId = useId()
 const { announcement, announce, clearAnnouncement } = useStatusAnnouncement()
@@ -53,16 +56,37 @@ watch([() => props.open, () => props.topologyId], () => {
   generation++
   fileSequence++
   invalidate()
+  conflictPending.value = false
   error.value = ''
   if (props.open) yaml.value = props.initialYaml ?? ''
 }, { immediate: true })
-watch(() => props.baseRevision, invalidate)
+watch(() => props.baseRevision, (next, prev) => {
+  invalidate()
+  if (props.open && conflictPending.value && next !== undefined && next !== prev) {
+    conflictPending.value = false
+    error.value = 'The topology has been modified by someone else. The latest revision was loaded; your YAML is kept — preview again before applying.'
+    announce('The latest revision was loaded. Your YAML was kept. Preview again before applying.')
+  }
+})
+watch(() => props.conflictError, (message) => {
+  if (!props.open || !message) return
+  conflictPending.value = false
+  error.value = message
+  announce(message)
+})
+watch(() => props.conflictReloading, (reloading, wasReloading) => {
+  if (!props.open || !wasReloading || reloading || !conflictPending.value || props.conflictError) return
+  conflictPending.value = false
+  error.value = 'The topology has been modified by someone else. The latest revision was loaded; your YAML is kept — preview again before applying.'
+  announce('The latest revision was loaded. Your YAML was kept. Preview again before applying.')
+})
 onBeforeUnmount(() => { generation++; requestSequence++; fileSequence++ })
 
 function close() {
   clearAnnouncement()
   generation++
   fileSequence++
+  conflictPending.value = false
   invalidate()
   emit('close')
 }
@@ -80,18 +104,19 @@ function onYamlInput(event: Event) {
 }
 
 const isUpdate = computed(() => props.topologyId !== undefined)
+const reloading = computed(() => !!props.conflictReloading)
 const validUpdate = computed(() => !isUpdate.value ||
   (Number.isInteger(props.topologyId) && (props.topologyId ?? 0) > 0 && Number.isInteger(props.baseRevision) && (props.baseRevision ?? 0) > 0),
 )
 const canApply = computed(() =>
-  !busy.value && validUpdate.value &&
+  !busy.value && !reloading.value && validUpdate.value &&
   previewedYaml.value === yaml.value &&
   preview.value !== null &&
   preview.value.violations.length === 0,
 )
 
 async function submit(dryRun: boolean) {
-  if (busy.value || !props.open) return
+  if (busy.value || reloading.value || !props.open) return
   clearAnnouncement()
   if (!validUpdate.value) {
     error.value = 'A valid topology ID and base revision are required before previewing an update.'
@@ -109,6 +134,7 @@ async function submit(dryRun: boolean) {
   }
   const epoch = generation
   const request = ++requestSequence
+  conflictPending.value = false
   busy.value = true
   error.value = ''
   if (dryRun) {
@@ -136,8 +162,9 @@ async function submit(dryRun: boolean) {
     previewedYaml.value = null
     if (err.status === 409 && err.code === 'TOPOLOGY_REVISION_CONFLICT') {
       preview.value = null
-      error.value = 'The topology has been modified by someone else. The latest revision was loaded; your YAML is kept — preview again before applying.'
-      announce('The topology changed. Your YAML was kept. Preview again before applying.')
+      conflictPending.value = true
+      error.value = 'The topology has been modified by someone else. Loading the latest revision; your YAML is kept.'
+      announce('The topology changed. Loading the latest revision. Your YAML was kept.', () => isCurrent(epoch, request))
       emit('conflict')
       return
     }
@@ -221,7 +248,7 @@ async function onFile(event: Event) {
     <!-- Native UI5 Web Component slot, not Vue's deprecated slot syntax. -->
     <!-- eslint-disable-next-line vue/no-deprecated-slot-attribute -->
     <ui5-toolbar slot="footer">
-      <ui5-toolbar-button text="Preview" :disabled="busy" @click="submit(true)" />
+      <ui5-toolbar-button text="Preview" :disabled="busy || reloading" @click="submit(true)" />
       <ui5-toolbar-button design="Emphasized" text="Apply" :disabled="!canApply" @click="submit(false)" />
       <ui5-toolbar-button design="Transparent" text="Cancel" :disabled="busy" @click="close" />
     </ui5-toolbar>

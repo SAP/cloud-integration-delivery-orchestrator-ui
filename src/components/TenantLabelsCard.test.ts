@@ -363,6 +363,24 @@ describe('TenantLabelsCard request and editor correctness', () => {
     wrapper.unmount()
   })
 
+  it('warns inline when a value-only or duplicate-key row invalidates an existing preview', async () => {
+    const wrapper = await card()
+    await button(wrapper, 'Preview').trigger('click')
+    await flushPromises()
+    expect(button(wrapper, 'Apply').attributes('disabled')).toBe('false')
+
+    await button(wrapper, 'Add label').trigger('click')
+    await input(wrapper, 3, 'orphan')
+    expect(button(wrapper, 'Apply').attributes('disabled')).toBe('true')
+    expect(wrapper.text()).toContain('A label value must have a key')
+
+    await input(wrapper, 2, 'tier')
+    await input(wrapper, 3, 'test')
+    expect(button(wrapper, 'Apply').attributes('disabled')).toBe('true')
+    expect(wrapper.text()).toContain('Each label key may appear only once')
+    wrapper.unmount()
+  })
+
   it('announces one preview summary instead of every warning', async () => {
     vi.mocked(PlanTenantLabels).mockResolvedValueOnce(result({ warnings: [{ code: 'NEW_VALUE', message: 'detailed warning' }] }))
     const wrapper = await card()

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import DeliveryTopologyView from './DeliveryTopologyView.vue'
-import { ExportTopologyYaml, GetTopologies, GetTopology, GetTopologyRevisions } from '@/service/api'
+import { DeleteTopology, ExportTopologyYaml, GetTopologies, GetTopology, GetTopologyRevisions } from '@/service/api'
 import { deferred, topologyDetail, topologyPreview } from '@/test/topologyFixtures'
 import type { TopologyDetail, TopologySummary } from '@/service/model'
 
@@ -24,12 +24,12 @@ vi.mock('@ui5/webcomponents/dist/ToolbarButton.js', () => ({}))
 vi.mock('@ui5/webcomponents-icons/dist/copy.js', () => ({}))
 vi.mock('@ui5/webcomponents-icons/dist/download.js', () => ({}))
 vi.mock('@/components/DataTable.vue', () => ({ default: {
-  name: 'DataTable', props: ['data', 'rowClick', 'handleAdd'],
-  template: '<div><button v-for="row in data" :key="row.id" @click="rowClick(row)">{{ row.name }}</button><button v-if="handleAdd" @click="handleAdd()">Create</button></div>',
+  name: 'DataTable', props: ['data', 'rowClick', 'handleAdd', 'customToolBars'],
+  template: '<div><button v-for="row in data" :key="row.id" @click="rowClick(row)">{{ row.name }}</button><button v-if="handleAdd" @click="handleAdd()">Create</button><button v-for="bar in customToolBars ?? []" :key="bar.text" @click="bar.func(data.slice(0, 1))">{{ bar.text }}</button></div>',
 } }))
 vi.mock('@/components/TopologyPlanPanel.vue', () => ({ default: { name: 'TopologyPlanPanel', template: '<div />' } }))
 vi.mock('@/components/TopologyImportDialog.vue', () => ({ default: {
-  name: 'TopologyImportDialog', props: ['open', 'topologyId', 'baseRevision', 'initialYaml'], emits: ['applied', 'conflict', 'close'], template: '<div />',
+  name: 'TopologyImportDialog', props: ['open', 'topologyId', 'baseRevision', 'initialYaml', 'conflictReloading', 'conflictError'], emits: ['applied', 'conflict', 'close'], template: '<div />',
 } }))
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ hasScope: () => true }) }))
 vi.mock('@/service/api', () => ({ DeleteTopology: vi.fn(), ExportTopologyYaml: vi.fn(), GetTopologies: vi.fn(), GetTopology: vi.fn(), GetTopologyRevisions: vi.fn() }))
@@ -228,13 +228,62 @@ describe('DeliveryTopologyView response and revision consistency', () => {
     vi.mocked(GetTopology).mockReturnValueOnce(reload.promise)
     dialog.vm.$emit('conflict')
     await flushPromises()
+    expect(dialog.props('conflictReloading')).toBe(true)
     expect(dialog.props('topologyId')).toBe(1)
     expect(dialog.props('initialYaml')).toBe('yaml-1-r3')
     reload.resolve(topologyDetail(1, 4))
     await flushPromises()
+    expect(dialog.props('conflictReloading')).toBe(false)
+    expect(dialog.props('conflictError')).toBe('')
     expect(dialog.props('topologyId')).toBe(1)
     expect(dialog.props('baseRevision')).toBe(4)
     expect(dialog.props('initialYaml')).toBe('yaml-1-r3')
+    wrapper.unmount()
+  })
+
+  it('reports a 404 conflict reload failure to the import dialog when the topology was deleted', async () => {
+    const wrapper = await view()
+    await select(wrapper, 1)
+    await flushPromises()
+    await button(wrapper, 'Import YAML as new revision').trigger('click')
+    const dialog = wrapper.findComponent({ name: 'TopologyImportDialog' })
+    vi.mocked(GetTopology).mockRejectedValueOnce({ status: 404, message: 'topology not found', data: { code: 'TOPOLOGY_NOT_FOUND' } })
+    vi.mocked(GetTopologies).mockResolvedValueOnce([topologyDetail(2, 4)])
+    dialog.vm.$emit('conflict')
+    await flushPromises()
+    expect(dialog.props('conflictReloading')).toBe(false)
+    expect(dialog.props('baseRevision')).toBe(3)
+    expect(dialog.props('conflictError')).toContain('no longer exists')
+    expect(wrapper.find('ui5-title').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('reports a transient conflict reload failure to the import dialog instead of swallowing it', async () => {
+    const wrapper = await view()
+    await select(wrapper, 1)
+    await flushPromises()
+    await button(wrapper, 'Import YAML as new revision').trigger('click')
+    const dialog = wrapper.findComponent({ name: 'TopologyImportDialog' })
+    vi.mocked(GetTopology).mockRejectedValueOnce(new Error('backend unavailable'))
+    dialog.vm.$emit('conflict')
+    await flushPromises()
+    expect(dialog.props('conflictReloading')).toBe(false)
+    expect(dialog.props('baseRevision')).toBe(3)
+    expect(dialog.props('conflictError')).toContain('backend unavailable')
+    wrapper.unmount()
+  })
+
+  it('clears a previous page error after a subsequent delete and refresh succeed', async () => {
+    vi.mocked(DeleteTopology).mockRejectedValueOnce(new Error('delete failed')).mockResolvedValueOnce(1 as never)
+    const wrapper = await view()
+    await wrapper.findAll('button').find(b => b.text() === 'Delete')!.trigger('click')
+    await wrapper.findAll('ui5-toolbar-button').find(b => b.attributes('text') === 'Delete')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('delete failed')
+    await wrapper.findAll('button').find(b => b.text() === 'Delete')!.trigger('click')
+    await wrapper.findAll('ui5-toolbar-button').find(b => b.attributes('text') === 'Delete')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('delete failed')
     wrapper.unmount()
   })
 
