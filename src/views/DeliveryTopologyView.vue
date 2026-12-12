@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { createTwoFilesPatch } from 'diff'
 import { Diff2HtmlUI } from 'diff2html/lib-esm/ui/js/diff2html-ui-base'
 import 'diff2html/bundles/css/diff2html.min.css'
@@ -74,9 +74,23 @@ const conflictError = ref('')
 const columns: Column[] = [
   { type: 'selection', multiple: false },
   { title: 'Name', key: 'name', resizable: true },
-  { title: 'Mode', key: 'transportMode', resizable: true },
+  { title: 'Mode', key: 'transportMode', resizable: true, render: (row: TopologySummary) => row.document.transportMode },
   { title: 'Revision', key: 'currentRevision', resizable: true },
-  { title: 'Stages', key: 'stageCount', resizable: true },
+  { title: 'Stages', key: 'stages', resizable: true, render: (row: TopologySummary) => String(row.document.stages.length) },
+  {
+    title: 'Referenced By',
+    key: 'referencedByRules',
+    resizable: true,
+    render: (row: TopologySummary) => {
+      const rules = row.referencedByRules ?? []
+      if (rules.length === 0) return '—'
+      return h(
+        'div',
+        { style: { display: 'flex', flexWrap: 'wrap', gap: '4px' } },
+        rules.map(name => h('ui5-tag', { design: 'Set2', colorScheme: '5' }, { default: () => name })),
+      )
+    },
+  },
   { title: 'Updated By', key: 'updatedBy', resizable: true },
   { title: 'Updated At', key: 'updatedAt', resizable: true, render: (row: TopologySummary) => new Date(row.updatedAt).toLocaleString() },
 ]
@@ -330,7 +344,20 @@ function onRevisionChange(side: 'from' | 'to', event: Event) {
   diffContainer.value?.replaceChildren()
 }
 
-onMounted(refresh)
+onMounted(async () => {
+  const ok = await refresh()
+  if (!alive || !ok) return
+  const params = new URLSearchParams(window.location.search)
+  const requestedId = Number(params.get('topologyId'))
+  if (Number.isInteger(requestedId) && requestedId > 0) {
+    const row = topologies.value.find(t => t.id === requestedId)
+    if (row) await select(row)
+    return
+  }
+  if (params.get('create') === '1' && canManage.value) {
+    openCreate()
+  }
+})
 onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; compareSequence++; conflictSequence++ })
 </script>
 
@@ -358,6 +385,14 @@ onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; c
       Delete topology <strong>{{ pendingDelete?.name }}</strong>? It disappears from the list and can no longer be
       viewed or exported here; its name becomes free for a new topology.
     </ui5-text>
+    <ui5-message-strip
+      v-if="pendingDelete?.referencedByRules?.length"
+      design="Critical"
+      hide-close-button
+      style="margin-top: 0.75rem;"
+    >
+      Referenced by {{ pendingDelete.referencedByRules.join(', ') }}. Rebind or delete those rules first.
+    </ui5-message-strip>
     <!-- Native UI5 Web Component slot, not Vue's deprecated slot syntax. -->
     <!-- eslint-disable-next-line vue/no-deprecated-slot-attribute -->
     <ui5-toolbar slot="footer">
@@ -384,11 +419,17 @@ onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; c
   <section v-if="selected && !detailLoading" class="detail">
     <div class="detail-header">
       <ui5-title level="H4">{{ selected.name }}</ui5-title>
-      <ui5-tag design="Information">{{ selected.transportMode }}</ui5-tag>
+      <ui5-tag design="Information">{{ selected.document.transportMode }}</ui5-tag>
       <ui5-tag design="Neutral">revision {{ selected.currentRevision }}</ui5-tag>
-      <ui5-text v-if="selected.description" class="muted">{{ selected.description }}</ui5-text>
+      <ui5-text v-if="selected.document.description" class="muted">{{ selected.document.description }}</ui5-text>
       <span class="spacer" />
       <ui5-button v-if="canManage" @click="openUpdate">Import YAML as new revision</ui5-button>
+    </div>
+    <div v-if="selected.referencedByRules?.length" class="row">
+      <ui5-text class="muted">Referenced by rules:</ui5-text>
+      <ui5-tag v-for="ruleName in selected.referencedByRules" :key="ruleName" design="Set2" color-scheme="5">
+        {{ ruleName }}
+      </ui5-tag>
     </div>
 
     <ui5-tabcontainer>

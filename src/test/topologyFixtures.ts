@@ -8,13 +8,13 @@ export function deferred<T>() {
 }
 
 export function topologyPreview(overrides: Partial<TopologyPreview> = {}): TopologyPreview {
-  return { name: 'rollout', changed: true, revision: 1, plan: null, violations: [], warnings: [], rejections: [], changes: [], ...overrides }
+  return { name: 'rollout', changed: true, revision: 1, referencedRuleCount: 0, plan: null, violations: [], warnings: [], rejections: [], changes: [], ...overrides }
 }
 
 export function topologyDetail(id: number, revision = 3): TopologyDetail {
   return {
-    id, name: `topology-${id}`, description: '', transportMode: 'DIRECT', currentRevision: revision,
-    stageCount: 1, updatedBy: 'tester', updatedAt: '2026-12-08T00:00:00Z', plan: null, violations: [], rejections: [],
+    id, name: `topology-${id}`, currentRevision: revision,
+    referencedByRules: [], updatedBy: 'tester', updatedAt: '2026-12-08T00:00:00Z', plan: null, violations: [], rejections: [],
     document: { schemaVersion: 1, kind: 'DeliveryTopology', name: `topology-${id}`, transportMode: 'DIRECT', stages: [] },
   }
 }

@@ -49,6 +49,13 @@ export interface ArtifactTenantOperation {
   CasArtifactExportable?: boolean
 }
 
+export interface CreateDeliveryRequestInput {
+  Name: string
+  Description?: string
+  JiraLink?: string
+  DeliveryRuleID: number
+}
+
 export interface DeliveryRequest {
   ID:             number;
   Name:           string;
@@ -58,6 +65,7 @@ export interface DeliveryRequest {
   ArtifactTenantOperations:ArtifactTenantOperation[];
   SourceTenant:   CpiTenant;   // mandatory
   DeliveryRule:   DeliveryRule;
+  executionPlan?: ExecutionPlan | null;
   Approvers:      string[]; // user_ids
   ApprovedBy:     string; // 
   ApprovedAt:     string;
@@ -91,7 +99,6 @@ export type TmsExtensionState = 'not_started' | 'node_confirmed' | 'bootstrappin
 export interface CpiTenant {
   ID: number
   Name: string
-  Group: string
   // RFC 032 P1: free-form labels matched by topology stage selectors
   Labels?: Record<string, string> | null
 
@@ -290,16 +297,10 @@ export interface DeliveryRule {
   DeletedAt?: string | null
   Name: string
   VersionPattern: string
-  IncludedTenants: CpiTenant[]
-  ExcludedTenants: CpiTenant[]
-  SourceTenantID: CpiTenant
-  SourceTenant:   CpiTenant
+  TopologyID?: number | null
+  Topology?: { ID: number; Name: string } | null
   SkipApprove: boolean
   RequireJira: boolean
-
-  TargetNodes: TransportNode[]
-  TargetRoutes: TransportRoute[]
-  
   Active: boolean
   CreatedBy: string
   UpdatedBy: string
@@ -362,6 +363,7 @@ export interface VersionCompareTenantInfo {
   id: number
   name: string
   isSource: boolean
+  stage?: string
 }
 
 export interface VersionCompareArtifactTenantInfo {
@@ -699,6 +701,7 @@ export interface TopologyPreview {
   /** Target version: predicted in dry-run, stored after successful apply. */
   revision?: number
   changed: boolean
+  referencedRuleCount?: number
   violations: TopologyIssue[]
   warnings: TopologyIssue[]
   plan: ExecutionPlan | null
@@ -709,16 +712,14 @@ export interface TopologyPreview {
 export interface TopologySummary {
   id: number
   name: string
-  description: string
-  transportMode: TransportMode
   currentRevision: number
-  stageCount: number
+  document: TopologyDocument
+  referencedByRules?: string[]
   updatedBy: string
   updatedAt: string
 }
 
 export interface TopologyDetail extends TopologySummary {
-  document: TopologyDocument
   plan: ExecutionPlan | null
   violations: TopologyIssue[]
   rejections: TopologyIssue[]

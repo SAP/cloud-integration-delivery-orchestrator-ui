@@ -43,6 +43,7 @@ function isExecutionPlan(value: unknown): value is ExecutionPlan {
 export function isTopologyPreview(value: unknown): value is TopologyPreview {
   return isRecord(value) && isString(value.name) && typeof value.changed === 'boolean' &&
     optional(value.topologyId, isNumber) && optional(value.revision, isNumber) &&
+    optional(value.referencedRuleCount, isNumber) &&
     arrayOf(value.violations, isIssue) && arrayOf(value.warnings, isIssue) && arrayOf(value.rejections, isIssue) &&
     arrayOf(value.changes, isChange) && (value.plan === null || isExecutionPlan(value.plan))
 }

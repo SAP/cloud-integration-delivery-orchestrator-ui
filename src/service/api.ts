@@ -1,6 +1,6 @@
 import axios from 'axios'
 import http from './http'
-import type { AnsStatus, ApiEndpoint, Artifact, ArtifactTenantOperation, AppCount, BackfillTechIDResult, BootstrapJob, BootstrapPreview, CentralTmsContext, ConnectivityStatus, CpiTenant, CreateDRFromMismatchRequest, CreateDRFromMismatchResponse, DeliverOpRequest, DeliveryRequest, DeliveryRule, GenerateTRResponse, GitOwnerInfo, GitRepoConfig, GitRepoInfo, JiraConfig, LabelPlanResult, LabelUsage, NodeTransportRequest, OperationCondition, OperationsHistoryFilters, OperationsHistoryResponse, Package, PreviewDRResponse, RuntimeArtifact, TenantTopologyMembership, TmsExtensionOverview, TmsRoutesResponse, TopologyDetail, TopologyPreview, TopologyRevisionInfo, TopologySummary, TransportNode, TransportRoute, TriggerResult, UserInfo, VersionCompareIncludedPackage, VersionCompareResponse, VersionCompareSummaryItem } from './model'
+import type { AnsStatus, ApiEndpoint, Artifact, ArtifactTenantOperation, AppCount, BackfillTechIDResult, BootstrapJob, BootstrapPreview, CentralTmsContext, ConnectivityStatus, CpiTenant, CreateDeliveryRequestInput, CreateDRFromMismatchRequest, CreateDRFromMismatchResponse, DeliverOpRequest, DeliveryRequest, DeliveryRule, GenerateTRResponse, GitOwnerInfo, GitRepoConfig, GitRepoInfo, JiraConfig, LabelPlanResult, LabelUsage, NodeTransportRequest, OperationCondition, OperationsHistoryFilters, OperationsHistoryResponse, Package, PreviewDRResponse, RuntimeArtifact, TenantTopologyMembership, TmsExtensionOverview, TmsRoutesResponse, TopologyDetail, TopologyPreview, TopologyRevisionInfo, TopologySummary, TransportNode, TransportRoute, TriggerResult, UserInfo, VersionCompareIncludedPackage, VersionCompareResponse, VersionCompareSummaryItem } from './model'
 import type { AggregateStatus, DeployState, ImportState, RequestState } from './statuses'
 
 export const GetDrCounts = () => {
@@ -176,7 +176,7 @@ export const GetDeliveryRequest = (id: Number) => {
   return http.get(`/api/v1/deliveryRequest/${id}`) as Promise<DeliveryRequest>
 }
 
-export const CreateDeliveryRequest = (req: DeliveryRequest) => {
+export const CreateDeliveryRequest = (req: CreateDeliveryRequestInput) => {
   return http.post('/api/v1/deliveryRequest', req) as Promise<DeliveryRequest>
 }
 

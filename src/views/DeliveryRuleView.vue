@@ -3,13 +3,14 @@
         :header-text="selDeliveryRule.ID ? 'Edit Delivery Rule' : 'Create Delivery Rule'"
         :open="showModal"
         @before-close="onBeforeClose"
-        @close="showModal = false"
-        style="width: 30%;"
+        @close="closeModal"
+        style="width: 46rem; max-width: 90vw;"
     >
         <div class="flex-vertical">
             <ui5-text style="font-weight: bold;">Name:</ui5-text>
             <ui5-input
                 :value="selDeliveryRule.Name || ''"
+                @input="selDeliveryRule.Name = $event.target.value"
                 @change="selDeliveryRule.Name = $event.target.value"
                 placeholder="Rule Name"
                 style="width: 100%;"
@@ -18,36 +19,61 @@
             <ui5-text style="font-weight: bold;">Version Pattern (glob):</ui5-text>
             <ui5-input
                 :value="selDeliveryRule.VersionPattern || ''"
+                @input="selDeliveryRule.VersionPattern = $event.target.value"
                 @change="selDeliveryRule.VersionPattern = $event.target.value"
                 placeholder="e.g. 5.2.*, 5.*.*, *.*.*"
                 style="width: 100%;"
             />
 
-            <ui5-text style="font-weight: bold;">Included Tenants:</ui5-text>
-            <ui5-multi-combobox
-                show-clear-icon
-                filter="Contains"
-                @selection-change="handleTenantSelectionChange"
-                style="width: 80%;">
-                <ui5-mcb-item
-                    v-for="option in tenantOptions"
-                    :id="String(option.value.ID)"
-                    :text="option.label"
-                    :additional-text="String(option.value.ID)"
-                    :selected="selDeliveryRule.IncludedTenants?.some(t => t.ID === option.value.ID)"
-                    :style="option.disabled ? 'pointer-events: none; opacity: 0.5;' : ''"
-                />
-            </ui5-multi-combobox>
-
-            <div class="flex-row">
-                <ui5-tag
-                    v-for="tenant in selDeliveryRule.IncludedTenants"
-                    :key="tenant.ID"
-                    design="Set2"
-                    color-scheme="5"
+            <ui5-text style="font-weight: bold;">Delivery Topology:</ui5-text>
+            <div class="topology-row">
+                <ui5-select
+                    style="flex: 1;"
+                    @change="onTopologySelect"
                 >
-                    {{ tenant.Name }}
-                </ui5-tag>
+                    <ui5-option value="" :selected="!selDeliveryRule.TopologyID">
+                        -- Select a topology --
+                    </ui5-option>
+                    <ui5-option
+                        v-for="topo in topologies"
+                        :key="topo.id"
+                        :value="String(topo.id)"
+                        :selected="selDeliveryRule.TopologyID === topo.id"
+                    >
+                        {{ topo.name }} ({{ topo.document.transportMode }} · rev {{ topo.currentRevision }})
+                    </ui5-option>
+                </ui5-select>
+                <ui5-button
+                    v-if="selDeliveryRule.TopologyID"
+                    design="Transparent"
+                    @click="openTopology(selDeliveryRule.TopologyID)"
+                >
+                    Open Topology
+                </ui5-button>
+                <ui5-button
+                    v-if="hasScope('DeliveryRule.Manage')"
+                    design="Transparent"
+                    @click="openNewTopology"
+                >
+                    New Topology
+                </ui5-button>
+            </div>
+
+            <ui5-message-strip v-if="formError" design="Negative" hide-close-button>
+                {{ formError }}
+            </ui5-message-strip>
+
+            <div v-if="selDeliveryRule.TopologyID" class="topology-preview">
+                <ui5-busy-indicator v-if="topologyPreviewLoading" active size="Small" />
+                <ui5-message-strip v-else-if="topologyPreviewError" design="Negative" hide-close-button>
+                    {{ topologyPreviewError }}
+                </ui5-message-strip>
+                <TopologyPlanPanel
+                    v-else-if="selectedTopologyDetail"
+                    :plan="selectedTopologyDetail.plan"
+                    :violations="selectedTopologyDetail.violations"
+                    :rejections="selectedTopologyDetail.rejections"
+                />
             </div>
 
             <div class="switch-row">
@@ -74,9 +100,11 @@
                 </div>
             </div>
         </div>
+        <!-- Native UI5 Web Component slot, not Vue's deprecated slot syntax. -->
+        <!-- eslint-disable-next-line vue/no-deprecated-slot-attribute -->
         <ui5-toolbar slot="footer">
             <ui5-toolbar-button design="Emphasized" :text="saving ? 'Saving…' : 'Save'" :disabled="saving" @click="onSave"></ui5-toolbar-button>
-            <ui5-toolbar-button design="Transparent" text="Cancel" :disabled="saving" @click="showModal = false"></ui5-toolbar-button>
+            <ui5-toolbar-button design="Transparent" text="Cancel" :disabled="saving" @click="closeModal"></ui5-toolbar-button>
         </ui5-toolbar>
     </ui5-dialog>
 
@@ -108,33 +136,37 @@
 <script lang="ts">
 import { defineComponent } from 'vue'
 import DataTable from '@/components/DataTable.vue'
-import { type ToolBar } from '@/service/consts'
+import TopologyPlanPanel from '@/components/TopologyPlanPanel.vue'
+import { type ToolBar, deliveryRuleColumns } from '@/service/consts'
 import {
     GetDeliveryRules,
     UpsertDeliveryRule,
     DeleteDeliveryRule,
-    GetCpiTenants,
-    GetTransportRoutes,
+    GetTopologies,
+    GetTopology,
 } from '@/service/api'
-import {deliveryRuleColumns} from '@/service/consts'
-import type { DeliveryRule, CpiTenant, TransportRoute } from '@/service/model'
-import "@ui5/webcomponents/dist/Dialog.js";
-import "@ui5/webcomponents/dist/Toolbar.js";
-import "@ui5/webcomponents/dist/ToolbarButton.js";
-import "@ui5/webcomponents/dist/Input.js";
-import "@ui5/webcomponents/dist/Switch.js";
-import "@ui5/webcomponents/dist/MultiComboBox.js";
-import "@ui5/webcomponents/dist/MultiComboBoxItem.js";
-import "@ui5/webcomponents/dist/Tag.js";
-import "@ui5/webcomponents/dist/Text.js";
-import "@ui5/webcomponents/dist/SegmentedButton.js";
-import "@ui5/webcomponents/dist/SegmentedButtonItem.js";
+import type { DeliveryRule, TopologyDetail, TopologySummary } from '@/service/model'
+import { isRecord, readStringValue, requestError } from '@/service/topologyGuards'
+import '@ui5/webcomponents/dist/Dialog.js'
+import '@ui5/webcomponents/dist/Toolbar.js'
+import '@ui5/webcomponents/dist/ToolbarButton.js'
+import '@ui5/webcomponents/dist/Button.js'
+import '@ui5/webcomponents/dist/BusyIndicator.js'
+import '@ui5/webcomponents/dist/Input.js'
+import '@ui5/webcomponents/dist/MessageStrip.js'
+import '@ui5/webcomponents/dist/Select.js'
+import '@ui5/webcomponents/dist/Option.js'
+import '@ui5/webcomponents/dist/Switch.js'
+import '@ui5/webcomponents/dist/Tag.js'
+import '@ui5/webcomponents/dist/Text.js'
+import '@ui5/webcomponents/dist/SegmentedButton.js'
+import '@ui5/webcomponents/dist/SegmentedButtonItem.js'
 import { useAuth } from '@/composables/useAuth'
 
-type RuleFilterKey = 'All' | 'Active' | 'Skip Approve' | 'Require Jira'
+type RuleFilterKey = 'All' | 'Active' | 'Unbound' | 'Skip Approve' | 'Require Jira'
 
 export default defineComponent({
-    components: { DataTable },
+    components: { DataTable, TopologyPlanPanel },
     setup() {
         const { hasScope } = useAuth()
         return { hasScope }
@@ -147,12 +179,16 @@ export default defineComponent({
         return {
             deliveryRuleColumns,
             rules: [] as DeliveryRule[],
+            topologies: [] as TopologySummary[],
             activeFilter: 'All' as RuleFilterKey,
             showModal: false,
             toolBars,
             selDeliveryRule: {} as DeliveryRule,
-            cpiTenants: [] as CpiTenant[],
-            transportRoutes: [] as TransportRoute[],
+            selectedTopologyDetail: null as TopologyDetail | null,
+            topologyPreviewLoading: false,
+            topologyPreviewError: '',
+            previewSequence: 0,
+            formError: '',
             loading: false,
             saving: false,
         }
@@ -160,21 +196,83 @@ export default defineComponent({
     methods: {
         async refresh() {
             this.loading = true
-            this.rules = await GetDeliveryRules() || []
-            this.rules.sort((a, b) => (a.Name || '').localeCompare(b.Name || ''))
+            try {
+                this.rules = await GetDeliveryRules() || []
+                this.rules.sort((a, b) => (a.Name || '').localeCompare(b.Name || ''))
+                this.closeModal()
+            } finally {
+                this.loading = false
+            }
+        },
+        async refreshTopologies() {
+            this.topologies = await GetTopologies() || []
+        },
+        closeModal() {
+            this.previewSequence++
             this.showModal = false
-            this.loading = false
+            this.formError = ''
+            this.topologyPreviewLoading = false
+            this.topologyPreviewError = ''
+            this.selectedTopologyDetail = null
+        },
+        async loadTopologyPreview(topologyId: number | null | undefined) {
+            const seq = ++this.previewSequence
+            this.selectedTopologyDetail = null
+            this.topologyPreviewError = ''
+            if (!topologyId) {
+                this.topologyPreviewLoading = false
+                return
+            }
+            this.topologyPreviewLoading = true
+            try {
+                const detail = await GetTopology(topologyId)
+                if (this.previewSequence !== seq || !this.showModal) return
+                this.selectedTopologyDetail = detail
+            } catch (e) {
+                if (this.previewSequence !== seq || !this.showModal) return
+                this.topologyPreviewError = `Unable to load topology plan: ${requestError(e).message}`
+            } finally {
+                if (this.previewSequence === seq) {
+                    this.topologyPreviewLoading = false
+                }
+            }
+        },
+        onTopologySelect(event: Event) {
+            if (!('detail' in event) || !isRecord(event.detail)) return
+            const raw = readStringValue(event.detail.selectedOption)
+            const id = raw ? Number(raw) : 0
+            this.formError = ''
+            this.selDeliveryRule.TopologyID = Number.isInteger(id) && id > 0 ? id : null
+            void this.loadTopologyPreview(this.selDeliveryRule.TopologyID)
+        },
+        openTopology(id: number) {
+            this.closeModal()
+            void this.$router?.push({ path: '/config/delivery-topology', query: { topologyId: String(id) } })
+        },
+        openNewTopology() {
+            this.closeModal()
+            void this.$router?.push({ path: '/config/delivery-topology', query: { create: '1' } })
         },
         async onSave() {
             // Re-entrancy guard: block duplicate submits from double-clicks or
             // repeated clicks during a slow save (prevents duplicate rule creation).
             if (this.saving) return
-            // ensure arrays exist
-            if (!this.selDeliveryRule.IncludedTenants) this.selDeliveryRule.IncludedTenants = []
-            if (!this.selDeliveryRule.ExcludedTenants) this.selDeliveryRule.ExcludedTenants = []
+            if (!this.selDeliveryRule.TopologyID) {
+                this.formError = 'Please select a delivery topology.'
+                return
+            }
+            this.formError = ''
             this.saving = true
             try {
-                await UpsertDeliveryRule(this.selDeliveryRule)
+                await UpsertDeliveryRule({
+                    ID: this.selDeliveryRule.ID,
+                    Name: this.selDeliveryRule.Name,
+                    VersionPattern: this.selDeliveryRule.VersionPattern,
+                    TopologyID: this.selDeliveryRule.TopologyID,
+                    Active: Boolean(this.selDeliveryRule.Active),
+                    SkipApprove: Boolean(this.selDeliveryRule.SkipApprove),
+                    RequireJira: Boolean(this.selDeliveryRule.RequireJira),
+                } as DeliveryRule)
                 // refresh() closes the modal on success. On error the promise
                 // rejects (toast shown by the http interceptor) and the modal
                 // stays open so the user can correct the input.
@@ -196,36 +294,39 @@ export default defineComponent({
             await this.refresh()
         },
         handleAdd() {
-            this.selDeliveryRule = {} as DeliveryRule
+            this.formError = ''
+            this.selDeliveryRule = {
+                Active: true,
+                SkipApprove: false,
+                RequireJira: false,
+                TopologyID: null,
+            } as DeliveryRule
+            this.selectedTopologyDetail = null
+            this.topologyPreviewError = ''
             this.showModal = true
+            void this.refreshTopologies()
         },
         handleEdit(rows: DeliveryRule[]) {
             if (rows.length === 0) {
                 window.$toast.warning('Please select a delivery rule')
                 return
             }
+            this.formError = ''
             this.selDeliveryRule = { ...rows[0] }
             this.showModal = true
+            void this.refreshTopologies()
+            void this.loadTopologyPreview(this.selDeliveryRule.TopologyID)
         },
-        handleSelect(value: CpiTenant[]) {
-            this.selDeliveryRule.IncludedTenants = value
-        },
-        handleTenantSelectionChange(event: any) {
-            const selectedItems = event.detail.items
-            const selectedTenants = selectedItems.map((item: any) => {
-                return this.cpiTenants.find(t => t.ID === Number(item.id))
-            }).filter((t: any) => t)
-            this.selDeliveryRule.IncludedTenants = selectedTenants
-        }
     },
     computed: {
         filterKeys(): RuleFilterKey[] {
-            return ['All', 'Active', 'Skip Approve', 'Require Jira']
+            return ['All', 'Active', 'Unbound', 'Skip Approve', 'Require Jira']
         },
         filterCounts(): Record<RuleFilterKey, number> {
             return {
                 All: this.rules.length,
                 Active: this.rules.filter(r => r.Active).length,
+                Unbound: this.rules.filter(r => !r.TopologyID).length,
                 'Skip Approve': this.rules.filter(r => r.SkipApprove).length,
                 'Require Jira': this.rules.filter(r => r.RequireJira).length,
             }
@@ -234,6 +335,8 @@ export default defineComponent({
             switch (this.activeFilter) {
                 case 'Active':
                     return this.rules.filter(r => r.Active)
+                case 'Unbound':
+                    return this.rules.filter(r => !r.TopologyID)
                 case 'Skip Approve':
                     return this.rules.filter(r => r.SkipApprove)
                 case 'Require Jira':
@@ -243,39 +346,10 @@ export default defineComponent({
                     return this.rules
             }
         },
-        tenantOptions(): { label: string; value: CpiTenant, disabled: boolean }[] {
-            const include = this.selDeliveryRule.IncludedTenants || []
-            if (include.length === 0) {
-                return this.cpiTenants.map(t => ({
-                    label: t.Name,
-                    value: t,
-                    disabled: false
-                }))
-            }
-            // Single-hop, downstream-only guidance: enable the direct downstream
-            // targets of the currently-included tenants. Walking one hop at a time
-            // keeps the included set a contiguous, connected chain (no gaps), which
-            // the backend SourceAndRoute connectivity check enforces on save.
-            // No upstream supplement and no convergence by design.
-            const includeRoutes = this.transportRoutes.filter(
-                route => include.some(t => t.TmsSourceNodeID === route.sourceNodeId)
-            )
-            const selectedIds = new Set(include.map(t => t.ID))
-            return this.cpiTenants.map(t => ({
-                label: t.Name,
-                value: t,
-                // Already-selected tenants stay enabled so they can be de-selected;
-                // otherwise enable only the direct downstream targets.
-                disabled: !selectedIds.has(t.ID)
-                    && !includeRoutes.some(route => route.targetNodeId === t.TmsSourceNodeID)
-            }))
-        }
     },
     async created() {
-        await this.refresh()
-        this.cpiTenants = await GetCpiTenants() || []
-        this.transportRoutes = await GetTransportRoutes()
-    }
+        await Promise.all([this.refresh(), this.refreshTopologies()])
+    },
 })
 </script>
 
@@ -286,15 +360,24 @@ export default defineComponent({
     gap: 8px;
 }
 
-.flex-row {
+.topology-row {
     display: flex;
     gap: 8px;
-    flex-wrap: wrap;
+    align-items: center;
+}
+
+.topology-preview {
+    border: 1px solid var(--sapList_BorderColor, #ddd);
+    border-radius: 4px;
+    padding: 0.5rem 0.75rem;
+    max-height: 18rem;
+    overflow: auto;
 }
 
 .switch-row {
     display: flex;
     gap: 2rem;
+    margin-top: 4px;
 }
 
 .switch-item {

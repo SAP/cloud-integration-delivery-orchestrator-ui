@@ -533,9 +533,13 @@ onUnmounted(() => {
             <ui5-table-header-row slot="headerRow">
               <ui5-table-header-cell>Artifact</ui5-table-header-cell>
               <ui5-table-header-cell width="auto">Type</ui5-table-header-cell>
-              <ui5-table-header-cell v-if="sourceTenant" width="auto">{{ sourceTenant.name }}</ui5-table-header-cell>
+              <ui5-table-header-cell v-if="sourceTenant" width="auto">
+                <span>{{ sourceTenant.name }}</span>
+                <ui5-tag v-if="sourceTenant.stage" design="Neutral" style="margin-left: 4px; font-size: 0.7rem;">{{ sourceTenant.stage }}</ui5-tag>
+              </ui5-table-header-cell>
               <ui5-table-header-cell v-for="tenant in targetTenants" :key="tenant.id" width="auto">
-                {{ tenant.name }}
+                <span>{{ tenant.name }}</span>
+                <ui5-tag v-if="tenant.stage" design="Neutral" style="margin-left: 4px; font-size: 0.7rem;">{{ tenant.stage }}</ui5-tag>
               </ui5-table-header-cell>
               <ui5-table-header-cell v-if="sourceTenant" width="auto">Modified By</ui5-table-header-cell>
               <ui5-table-header-cell v-if="sourceTenant" width="auto">Modified At</ui5-table-header-cell>

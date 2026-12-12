@@ -238,6 +238,9 @@ async function onFile(event: Event) {
           <ui5-tag v-else-if="isUpdate && !preview.changed" design="Neutral">no change</ui5-tag>
           <ui5-tag v-else design="Positive">valid</ui5-tag>
           <ui5-tag v-if="preview.revision" design="Information">revision {{ preview.revision }}</ui5-tag>
+          <ui5-tag v-if="isUpdate && preview.referencedRuleCount !== undefined" design="Neutral">
+            {{ preview.referencedRuleCount }} {{ preview.referencedRuleCount === 1 ? 'rule' : 'rules' }} referencing
+          </ui5-tag>
         </div>
         <TopologyPlanPanel
           :plan="preview.plan"

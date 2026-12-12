@@ -1,5 +1,5 @@
 <template>
-  <ui5-dialog :open="showModal" @close="showModal = false" header-text="Create Delivery Request" style="width: 30rem;">
+  <ui5-dialog :open="showModal" @close="closeCreateDialog" header-text="Create Delivery Request" style="width: 44rem; max-width: 90vw;">
     <div class="dialog-content" style="display: flex; flex-direction: column; gap: 1rem;">
       <div>
         <ui5-label style="font-weight: bold;" required>Name:</ui5-label>
@@ -19,6 +19,7 @@
           style="width: 100%;">
           <ui5-cb-item
             v-for="option in deliveryRuleOptions"
+            :key="option.value.ID"
             :id="`delivery-rule-option-${option.value.ID}`"
             :additional-text="`#${option.value.ID}`"
             :text="option.label"
@@ -26,18 +27,28 @@
           />
         </ui5-combobox>
       </div>
-      <div>
-        <ui5-label style="font-weight: bold;">Included Tenants:</ui5-label>
-        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
-          <ui5-tag
-            v-for="v in selectedDeliveryRequest.DeliveryRule?.IncludedTenants"
-            :key="v.ID"
-            design="Set2"
-            color-scheme="5"
-          >
-            {{ v.Name }}
+      <div v-if="selectedDeliveryRequest.DeliveryRule">
+        <ui5-label style="font-weight: bold;">Topology:</ui5-label>
+        <div style="margin-top: 4px;">
+          <ui5-tag v-if="selectedDeliveryRequest.DeliveryRule.TopologyID" design="Information">
+            {{ selectedDeliveryRequest.DeliveryRule.Topology?.Name || `#${selectedDeliveryRequest.DeliveryRule.TopologyID}` }}
           </ui5-tag>
+          <ui5-message-strip v-else design="Negative" hide-close-button>
+            This delivery rule is not bound to a topology. Bind a topology in Delivery Rules before creating a DR.
+          </ui5-message-strip>
         </div>
+      </div>
+      <div v-if="selectedDeliveryRequest.DeliveryRule?.TopologyID" style="border: 1px solid var(--sapList_BorderColor, #ddd); border-radius: 4px; padding: 0.5rem 0.75rem; max-height: 16rem; overflow: auto;">
+        <ui5-busy-indicator v-if="ruleTopologyLoading" active size="Small" />
+        <ui5-message-strip v-else-if="ruleTopologyError" design="Negative" hide-close-button>
+          {{ ruleTopologyError }}
+        </ui5-message-strip>
+        <TopologyPlanPanel
+          v-else-if="ruleTopologyDetail"
+          :plan="ruleTopologyDetail.plan"
+          :violations="ruleTopologyDetail.violations"
+          :rejections="ruleTopologyDetail.rejections"
+        />
       </div>
       <div>
         <ui5-label style="font-weight: bold;">Allowed Version Pattern:</ui5-label>
@@ -45,10 +56,17 @@
           {{ selectedDeliveryRequest.DeliveryRule.VersionPattern }}
         </ui5-text>
       </div>
+      <div v-if="createErrors.length" style="display: flex; flex-direction: column; gap: 0.35rem;">
+        <ui5-message-strip v-for="(msg, idx) in createErrors" :key="idx" design="Negative" hide-close-button>
+          {{ msg }}
+        </ui5-message-strip>
+      </div>
     </div>
+    <!-- Native UI5 Web Component slot, not Vue's deprecated slot syntax. -->
+    <!-- eslint-disable-next-line vue/no-deprecated-slot-attribute -->
     <ui5-toolbar slot="footer">
       <ui5-toolbar-button v-if="hasScope('DeliveryRequest.Write')" class="dialogCloser" design="Emphasized" text="Create" @click="onCreate"></ui5-toolbar-button>
-      <ui5-toolbar-button class="dialogCloser" design="Transparent" text="Cancel" @click="showModal = false"></ui5-toolbar-button>
+      <ui5-toolbar-button class="dialogCloser" design="Transparent" text="Cancel" @click="closeCreateDialog"></ui5-toolbar-button>
     </ui5-toolbar>
   </ui5-dialog>
   <div style="display: flex; align-items: center; gap: 8px; padding: 8px 0;">
@@ -78,7 +96,7 @@
     :columns="deliveryRequestColumns"
     :data="filteredDeliveryRequests"
     :custom-tool-bars="toolBars"
-    :handle-add="() => { showModal = true; selectedDeliveryRequest = {} as DeliveryRequest }"
+    :handle-add="openCreateDialog"
     :row-key="(row: DeliveryRequest) => row.ID"
     :row-click="handleRowClick"
     :loading="loading"
@@ -92,9 +110,11 @@
 import { defineComponent } from 'vue'
 import DataTable from '@/components/DataTable.vue'
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue'
+import TopologyPlanPanel from '@/components/TopologyPlanPanel.vue'
 import { deliveryRequestColumns, type ToolBar } from '@/service/consts'
-import { DeleteDeliveryRequest, GetDeliveryRequests, CreateDeliveryRequest, GetDeliveryRules, CurrentUser, GetDrCounts } from '@/service/api';
-import type { DeliveryRequest, DeliveryRule, UserInfo } from '@/service/model';
+import { DeleteDeliveryRequest, GetDeliveryRequests, CreateDeliveryRequest, GetDeliveryRules, GetTopology, CurrentUser, GetDrCounts } from '@/service/api';
+import type { DeliveryRequest, DeliveryRule, TopologyDetail } from '@/service/model';
+import { isRecord, requestError } from '@/service/topologyGuards'
 import { STATUS_FILTER_GROUPS, type StatusFilterKey } from '@/service/statuses';
 import { sortByOwnerAndDate } from '@/service/sort';
 import { useAuth } from '@/composables/useAuth'
@@ -102,8 +122,10 @@ import { useUserCache } from '@/composables/useUserCache'
 
 import "@ui5/webcomponents/dist/Dialog.js";
 import "@ui5/webcomponents/dist/Button.js";
+import "@ui5/webcomponents/dist/BusyIndicator.js";
 import "@ui5/webcomponents/dist/Input.js";
 import "@ui5/webcomponents/dist/Label.js";
+import "@ui5/webcomponents/dist/MessageStrip.js";
 import "@ui5/webcomponents/dist/ComboBox.js";
 import "@ui5/webcomponents/dist/ComboBoxItem.js";
 import "@ui5/webcomponents/dist/Tag.js";
@@ -113,7 +135,7 @@ import "@ui5/webcomponents/dist/ToolbarButton.js"
 import "@ui5/webcomponents/dist/SegmentedButton.js"
 import "@ui5/webcomponents/dist/SegmentedButtonItem.js"
 export default defineComponent({
-  components: { DataTable, ConfirmDeleteDialog },
+  components: { DataTable, ConfirmDeleteDialog, TopologyPlanPanel },
   setup() {
     const { hasScope } = useAuth()
     const { fetchUserInfo } = useUserCache()
@@ -144,6 +166,11 @@ export default defineComponent({
       statusCounts: {} as Record<string, number>,
       totalCount: 0,
       currentUserEmail: '',
+      ruleTopologyDetail: null as TopologyDetail | null,
+      ruleTopologyLoading: false,
+      ruleTopologyError: '',
+      ruleTopologySeq: 0,
+      createErrors: [] as string[],
     }
   },
   computed: {
@@ -193,11 +220,51 @@ export default defineComponent({
         dr.UpdatedBy || '',
       ].some(v => v.toLowerCase().includes(kw))
     },
+    openCreateDialog() {
+      this.selectedDeliveryRequest = {} as DeliveryRequest
+      this.ruleTopologyDetail = null
+      this.ruleTopologyError = ''
+      this.ruleTopologyLoading = false
+      this.createErrors = []
+      this.showModal = true
+    },
+    closeCreateDialog() {
+      this.ruleTopologySeq++
+      this.showModal = false
+      this.createErrors = []
+      this.ruleTopologyDetail = null
+      this.ruleTopologyError = ''
+      this.ruleTopologyLoading = false
+    },
+    async loadRuleTopology(topologyId: number | null | undefined) {
+      const seq = ++this.ruleTopologySeq
+      this.ruleTopologyDetail = null
+      this.ruleTopologyError = ''
+      if (!topologyId) {
+        this.ruleTopologyLoading = false
+        return
+      }
+      this.ruleTopologyLoading = true
+      try {
+        const detail = await GetTopology(topologyId)
+        if (this.ruleTopologySeq !== seq || !this.showModal) return
+        this.ruleTopologyDetail = detail
+      } catch (e) {
+        if (this.ruleTopologySeq !== seq || !this.showModal) return
+        this.ruleTopologyError = `Unable to load topology plan: ${requestError(e).message}`
+      } finally {
+        if (this.ruleTopologySeq === seq) {
+          this.ruleTopologyLoading = false
+        }
+      }
+    },
     handleRuleChange(event: any) {
       const selectedId = event.target.value
       const selectedOption = this.deliveryRuleOptions.find(op => op.label === selectedId)
       if (selectedOption) {
         this.selectedDeliveryRequest.DeliveryRule = selectedOption.value
+        this.createErrors = []
+        void this.loadRuleTopology(selectedOption.value.TopologyID)
       }
     },
     handleRowClick(row: DeliveryRequest) {
@@ -244,13 +311,31 @@ export default defineComponent({
       this.loading = false
     },
     async onCreate() {
+      this.createErrors = []
       try {
-        await CreateDeliveryRequest(this.selectedDeliveryRequest)
-        this.showModal = false
+        await CreateDeliveryRequest({
+          Name: this.selectedDeliveryRequest.Name,
+          Description: this.selectedDeliveryRequest.Description,
+          JiraLink: this.selectedDeliveryRequest.JiraLink,
+          DeliveryRuleID: this.selectedDeliveryRequest.DeliveryRule?.ID || 0,
+        })
+        this.closeCreateDialog()
         await Promise.all([this.loadDeliveryRequests(), this.loadCounts()])
         window.$toast?.success?.('Saved')
       } catch (e) {
-        // Error displayed by http interceptor
+        const err = requestError(e)
+        if (Array.isArray(err.details) && err.details.length > 0) {
+          this.createErrors = err.details.map(item => {
+            if (isRecord(item) && typeof item.message === 'string') {
+              const stage = typeof item.stage === 'string' && item.stage ? ` [${item.stage}]` : ''
+              const code = typeof item.code === 'string' && item.code ? `${item.code}` : ''
+              return `${code}${stage}${code || stage ? ': ' : ''}${item.message}`
+            }
+            return String(item)
+          })
+        } else {
+          this.createErrors = [err.message]
+        }
       }
     },
     handleDelete(rows: DeliveryRequest[]) {

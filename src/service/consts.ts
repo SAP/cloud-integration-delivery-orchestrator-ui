@@ -83,11 +83,6 @@ export const cpiTenantColums: Column[] = [
     resizable: true
   },
   {
-    title: 'Group',
-    key: 'Group',
-    resizable: true
-  },
-  {
     title: 'Lifecycle',
     key: 'LifecycleState',
     resizable: true,
@@ -389,19 +384,21 @@ export const deliveryRuleColumns: Column[] = [
     resizable: true
   },
   {
-    title: 'Included Tenants',
-    key: 'IncludedTenants',
+    title: 'Topology',
+    key: 'Topology',
     resizable: true,
     render(row: DeliveryRule) {
-      return h(
-        'div',
-        row.IncludedTenants?.map(t =>
-          h(
-            'ui5-tag',
-            { style: { marginRight: '4px', marginBottom: '4px' }, design: 'Set2', colorScheme: "5" },
-            t.Name
-          )
+      if (!row.TopologyID) {
+        return h(
+          'ui5-tag',
+          { design: 'Critical' },
+          { default: () => 'Unbound' }
         )
+      }
+      return h(
+        'ui5-tag',
+        { design: 'Information' },
+        { default: () => row.Topology?.Name || `#${row.TopologyID}` }
       )
     }
   },

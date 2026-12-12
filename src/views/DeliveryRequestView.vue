@@ -181,6 +181,14 @@
           <ui5-label>Version/Delivery</ui5-label>
           <p class="text availability">{{ deliveryRequest.DeliveryRule?.Name }}</p>
         </div>
+        <div v-if="deliveryRequest.executionPlan" class="product-info-cell">
+          <ui5-label>Topology Plan</ui5-label>
+          <p class="text availability">
+            {{ deliveryRequest.executionPlan.origin.topologyName }}
+            · rev {{ deliveryRequest.executionPlan.origin.revision }}
+            · {{ deliveryRequest.executionPlan.transportMode }}
+          </p>
+        </div>
         <div class="product-info-cell">
           <ui5-label>JIRA</ui5-label>
           <p class="text price">
@@ -466,6 +474,13 @@
                   {{ uaaUsers[deliveryRequest.ApprovedBy]?.email ?? (uaaUserInfo(deliveryRequest.ApprovedBy), '') }}
                 </ui5-label>
               </div>
+              <div v-if="deliveryRequest.executionPlan" style="margin-top: 1rem; border-top: 1px solid var(--sapList_BorderColor, #ddd); padding-top: 0.75rem;">
+                <ui5-label style="display: block; margin-bottom: 0.35rem;">
+                  Plan from {{ deliveryRequest.executionPlan.origin.topologyName }} (rev {{ deliveryRequest.executionPlan.origin.revision }})
+                  · generated {{ toLocalTime(deliveryRequest.executionPlan.origin.generatedAt) }}
+                </ui5-label>
+                <TopologyPlanPanel :plan="deliveryRequest.executionPlan" />
+              </div>
             </div>
           </ui5-wizard-step>
 
@@ -492,6 +507,24 @@
             </div>
           </ui5-wizard-step>
         </ui5-wizard>
+      </ui5-tab>
+
+      <!-- Tab: Execution Plan (read-only in Phase 2) -->
+      <ui5-tab text="Execution Plan" icon="org-chart">
+        <div style="padding: 1rem; display: flex; flex-direction: column; gap: 0.75rem;">
+          <template v-if="deliveryRequest.executionPlan">
+            <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
+              <ui5-tag design="Information">{{ deliveryRequest.executionPlan.origin.topologyName }}</ui5-tag>
+              <ui5-tag design="Neutral">revision {{ deliveryRequest.executionPlan.origin.revision }}</ui5-tag>
+              <ui5-tag design="Neutral">{{ deliveryRequest.executionPlan.transportMode }}</ui5-tag>
+              <ui5-label>Generated at {{ toLocalTime(deliveryRequest.executionPlan.origin.generatedAt) }}</ui5-label>
+            </div>
+            <TopologyPlanPanel :plan="deliveryRequest.executionPlan" />
+          </template>
+          <ui5-message-strip v-else design="Information" hide-close-button>
+            Historical delivery request created before topology cutover — no execution plan is stored.
+          </ui5-message-strip>
+        </div>
       </ui5-tab>
 
       <!-- Tab 2: Code Compare -->
@@ -624,6 +657,7 @@ import { toLocalTime } from '@/service/consts'
 import type { DeliveryRequest, CpiTenant, Package, Artifact, ArtifactTenantOperation, UserInfo, Condition } from '@/service/model'
 import DeliveryFlowView from './DeliveryFlowView.vue'
 import CpiTransportFlowView from './CpiTransportFlowView.vue'
+import TopologyPlanPanel from '@/components/TopologyPlanPanel.vue'
 import ArtifactOpTag from '@/components/ArtifactOpTag.vue'
 import CodeCompareSelectionBar from '@/components/CodeCompareSelectionBar.vue'
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue'
@@ -659,6 +693,7 @@ import "@ui5/webcomponents-icons/dist/italic-text.js";
 import "@ui5/webcomponents-icons/dist/synchronize.js";
 import "@ui5/webcomponents-icons/dist/show.js";
 import "@ui5/webcomponents-icons/dist/workflow-tasks.js";
+import "@ui5/webcomponents-icons/dist/org-chart.js";
 import "@ui5/webcomponents-icons/dist/source-code.js";
 import "@ui5/webcomponents-icons/dist/document-text.js";
 import "@ui5/webcomponents/dist/Dialog.js";
@@ -697,6 +732,7 @@ export default {
   components: {
     DeliveryFlowView,
     CpiTransportFlowView,
+    TopologyPlanPanel,
     ConfirmDeleteDialog,
     ArtifactOpTag,
     CodeCompareSelectionBar,
@@ -1232,9 +1268,34 @@ export default {
       return this.codeCompareTargetTenantId || this.targetTenants[0]?.ID || 0
     },
     targetTenants(): CpiTenant[] {
-      // Only tenants included in the delivery rule, excluding source
-      const included = this.deliveryRequest.DeliveryRule?.IncludedTenants || []
-      return included.filter(t => t.ID !== this.deliveryRequest.SourceTenant?.ID)
+      const sourceId = this.deliveryRequest.SourceTenant?.ID
+      const byId: Record<number, CpiTenant> = {}
+      for (const t of this.cpiTenants) {
+        byId[t.ID] = t
+      }
+      const plan = this.deliveryRequest.executionPlan
+      if (plan) {
+        const seen = new Set<number>()
+        const out: CpiTenant[] = []
+        for (const stage of plan.stages) {
+          if (stage.role === 'SOURCE') continue
+          for (const m of stage.members) {
+            if (m.tenantId === sourceId || seen.has(m.tenantId)) continue
+            seen.add(m.tenantId)
+            out.push(byId[m.tenantId] ?? ({ ID: m.tenantId, Name: m.tenant } as CpiTenant))
+          }
+        }
+        return out
+      }
+      // Historical DR fallback: derive non-source target tenants from stored ops.
+      const seen = new Set<number>()
+      const out: CpiTenant[] = []
+      for (const op of this.allOps) {
+        if (op.TenantID === sourceId || seen.has(op.TenantID)) continue
+        seen.add(op.TenantID)
+        out.push(op.Tenant ?? byId[op.TenantID] ?? ({ ID: op.TenantID, Name: `#${op.TenantID}` } as CpiTenant))
+      }
+      return out
     },
     packageOptions() {
       return this.tenantPkgs.map(pkg => ({ label: `${pkg.Name} - ${pkg.Version}`, value: pkg }))

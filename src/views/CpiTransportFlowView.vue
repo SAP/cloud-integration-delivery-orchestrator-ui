@@ -1,5 +1,12 @@
 <template>
+  <HistoricalOpsTable
+    v-if="!deliveryRequest?.executionPlan"
+    :operations="deliveryRequest?.ArtifactTenantOperations || []"
+    :cpi-tenants="cpiTenants"
+    :source-tenant-id="deliveryRequest?.SourceTenant?.ID"
+  />
   <VueFlow
+    v-else
     key="cpi-transport-flow-view"
     :nodes="graph.nodes"
     :edges="graph.edges"
@@ -9,9 +16,9 @@
     :zoom-on-pinch="false"
     fit-view-on-init
   >
-    <template #node-cpi-transport="props">
+    <template #node-cpi-transport="slotProps">
       <CpiTransportNode
-        v-bind="props"
+        v-bind="slotProps"
         @import-artifact="onImportArtifact"
         @deploy-artifact="onDeployArtifact"
         @import-all="onImportAll"
@@ -30,121 +37,109 @@ import type {
   ArtifactTenantOperation,
   CpiTenant,
   DeliveryRequest,
-  TransportNode,
-  TransportRoute
+  PlanStage,
 } from '@/service/model'
 import CpiTransportNode from '@/components/CpiTransportNode.vue'
+import HistoricalOpsTable from '@/components/HistoricalOpsTable.vue'
 import { MiniMap } from '@vue-flow/minimap'
 
 const props = defineProps({
   deliveryRequest: {
     type: Object as () => DeliveryRequest,
-    required: true
+    required: true,
   },
   cpiTenants: {
-    // all cpi tenants
     type: Array as () => CpiTenant[],
-    required: true
+    required: true,
   },
   tenantToOps: {
-    // map[tenantID]map[trNumber]ArtifactTenantOperation
     type: Object as () => { [key: number]: { [key: string]: ArtifactTenantOperation } },
-    required: true
+    required: true,
+  },
+})
+
+const tenantById = computed<Record<number, CpiTenant>>(() => {
+  const map: Record<number, CpiTenant> = {}
+  for (const t of props.cpiTenants) {
+    map[t.ID] = t
   }
+  return map
 })
 
 const nodes = computed<Node[]>(() => {
-  if (!props.deliveryRequest.SourceTenant) return []
-  const targetNodes: Node[] = []
-  props.deliveryRequest.DeliveryRule.TargetNodes.forEach((tn: TransportNode) => {
-    const tenant = nodeToTenant.value[tn.id]
-    const trToOp = props.tenantToOps[tenant?.ID] || {} //trNumber - ArtifactTenantOperation
-    targetNodes.push({
-      id: String(tn.id), // transport node ID
-      data: {
-        NodeID: tn.id,
-        TenantID: tenant?.ID,
-        TrToOp: trToOp,
-        IsSource: tenant?.ID === props.deliveryRequest.SourceTenant.ID,
-        Tenant: tenant
-      },
-      position: { x: 0, y: 0 },
-      type: 'cpi-transport',
-      width: 800,
-      height: 400
-    })
-  })
-  const sourceNodeID = props.deliveryRequest.SourceTenant.TmsSourceNodeID
-  const sourceTenantID = props.deliveryRequest.SourceTenant.ID
-  const sourceNode = {
-    id: String(sourceNodeID),
-    data: {
-      NodeID: sourceNodeID,
-      TenantID: sourceTenantID,
-      TrToOp: props.tenantToOps[sourceTenantID] || {},
-      IsSource: true,
-      Tenant: props.deliveryRequest.SourceTenant
-    },
-    position: { x: 0, y: 0 },
-    type: 'cpi-transport',
-    width: 100,
-    height: 200
+  const plan = props.deliveryRequest?.executionPlan
+  if (!plan) return []
+  const out: Node[] = []
+  for (const stage of plan.stages) {
+    const isSource = stage.role === 'SOURCE'
+    for (const member of stage.members) {
+      const tenant = tenantById.value[member.tenantId] ?? ({ ID: member.tenantId, Name: member.tenant } as CpiTenant)
+      out.push({
+        id: `tenant-${member.tenantId}`,
+        data: {
+          NodeID: tenant.TmsSourceNodeID || 0,
+          TenantID: member.tenantId,
+          TrToOp: props.tenantToOps[member.tenantId] || {},
+          IsSource: isSource,
+          Tenant: tenant,
+        },
+        position: { x: 0, y: 0 },
+        type: 'cpi-transport',
+        width: isSource ? 100 : 800,
+        height: isSource ? 200 : 400,
+      })
+    }
   }
-  const all = [sourceNode, ...targetNodes]
-  return all
+  return out
 })
 
 const edges = computed<Edge[]>(() => {
-  if (!props.deliveryRequest.SourceTenant) return []
-  const routes = props.deliveryRequest?.DeliveryRule.TargetRoutes || []
-  return routes.map((route: TransportRoute) => ({
-    id: route.description || `e-${route.sourceNodeId}-to-${route.targetNodeId}`,
-    source: String(route.sourceNodeId),
-    target: String(route.targetNodeId),
-    animated: true,
-    label: route.description || ''
-  }))
+  const plan = props.deliveryRequest?.executionPlan
+  if (!plan) return []
+  const byName: Record<string, PlanStage> = {}
+  for (const st of plan.stages) {
+    byName[st.name] = st
+  }
+  const out: Edge[] = []
+  for (const stage of plan.stages) {
+    if (!stage.upstream) continue
+    const parent = byName[stage.upstream]
+    if (!parent) continue
+    for (const src of parent.members) {
+      for (const dst of stage.members) {
+        out.push({
+          id: `e-tenant-${src.tenantId}-to-tenant-${dst.tenantId}`,
+          source: `tenant-${src.tenantId}`,
+          target: `tenant-${dst.tenantId}`,
+          animated: true,
+          label: `${parent.name} → ${stage.name}`,
+        })
+      }
+    }
+  }
+  return out
 })
 
-const graph = computed(() => {
-  // Layout nodes and edges
-  return layoutNodes(nodes.value, edges.value, 'TB')
-})
+const graph = computed(() => layoutNodes(nodes.value, edges.value, 'TB'))
 
-const nodeToTenant = computed<{ [key: number]: CpiTenant }>(() => {
-  const cache: { [key: number]: CpiTenant } = {}
-  props.cpiTenants.forEach((opt) => (cache[opt.TmsSourceNodeID] = opt))
-  return cache
-})
-
-async function onImportArtifact(payload: {
-  tenant: CpiTenant
-  artifactOp: ArtifactTenantOperation
-}) {
-  const { tenant, artifactOp } = payload
-  await ImportOps([artifactOp.ID], tenant.ID, props.deliveryRequest.ID)
+async function onImportArtifact(payload: { tenant: CpiTenant; artifactOp: ArtifactTenantOperation }) {
+  await ImportOps([payload.artifactOp.ID], payload.tenant.ID, props.deliveryRequest.ID)
 }
-async function onDeployArtifact(payload: {
-  tenant: CpiTenant
-  artifactOp: ArtifactTenantOperation
-}) {
-  const { tenant, artifactOp } = payload
-  await DeployOps([artifactOp.ID], tenant.ID, props.deliveryRequest.ID)
+async function onDeployArtifact(payload: { tenant: CpiTenant; artifactOp: ArtifactTenantOperation }) {
+  await DeployOps([payload.artifactOp.ID], payload.tenant.ID, props.deliveryRequest.ID)
 }
 async function onImportAll(payload: { tenant: CpiTenant; artifactOps: ArtifactTenantOperation[] }) {
-  const { tenant, artifactOps } = payload
   await ImportOps(
-    artifactOps.map((op) => op.ID),
-    tenant.ID,
-    props.deliveryRequest.ID
+    payload.artifactOps.map(op => op.ID),
+    payload.tenant.ID,
+    props.deliveryRequest.ID,
   )
 }
 async function onDeployAll(payload: { tenant: CpiTenant; artifactOps: ArtifactTenantOperation[] }) {
-  const { tenant, artifactOps } = payload
   await DeployOps(
-    artifactOps.map((op) => op.ID),
-    tenant.ID,
-    props.deliveryRequest.ID
+    payload.artifactOps.map(op => op.ID),
+    payload.tenant.ID,
+    props.deliveryRequest.ID,
   )
 }
 </script>

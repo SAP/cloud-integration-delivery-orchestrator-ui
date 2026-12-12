@@ -78,12 +78,6 @@
                                     @input="selectedCpiTenant.Name = $event.target.value"
                                     placeholder="cpi-mmt-dev" style="width: 100%;" />
 
-                                <ui5-text class="field-label">Tag</ui5-text>
-                                <ui5-input :value="selectedCpiTenant.Group || ''" @input="onSelectTag"
-                                    placeholder="e.g. Dev, Test, Production" showSuggestions style="width: 100%;">
-                                    <ui5-suggestion-item v-for="tag in tagOptions" :key="tag.value" :text="tag.value" />
-                                </ui5-input>
-
                                 <div class="section-divider" />
 
                                 <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;">
@@ -715,10 +709,6 @@ export default defineComponent({
                 { key: 'TransportManagementDestStatus', label: 'TransportManagementService', value: t.TransportManagementDestStatus },
             ]
         },
-        tagOptions(): { label: string; value: string }[] {
-            const groups = Array.from(new Set(this.cpiTenants.map(t => t.Group).filter(g => g)))
-            return groups.map(g => ({ label: g, value: g }))
-        },
     },
     methods: {
         prereqDesign(status: string): string {
@@ -896,12 +886,9 @@ export default defineComponent({
             this.step1Loading = true
             try {
                 if (!this.selectedCpiTenant.ID) {
-                    // New tenant: create placeholder with Name + Group to obtain an ID.
-                    const created = await UpsertCpiTenant({ Name: this.selectedCpiTenant.Name, Group: this.selectedCpiTenant.Group } as CpiTenant)
+                    // New tenant: create placeholder with Name only (labels are edited via TenantLabelsCard).
+                    const created = await UpsertCpiTenant({ Name: this.selectedCpiTenant.Name } as CpiTenant)
                     this.selectedCpiTenant = { ...this.selectedCpiTenant, ID: created.ID }
-                } else {
-                    // Existing tenant: save Name + Group if changed.
-                    await UpsertCpiTenant({ ID: this.selectedCpiTenant.ID, Name: this.selectedCpiTenant.Name, Group: this.selectedCpiTenant.Group } as CpiTenant)
                 }
                 await SaveCfIdentity(this.selectedCpiTenant.ID, {
                     cfApiEndpoint: this.cfIdentity.cfApiEndpoint,
@@ -1137,12 +1124,6 @@ export default defineComponent({
         },
         stopTmsPoll() {
             if (this.tmsPollTimer) { clearInterval(this.tmsPollTimer); this.tmsPollTimer = null }
-        },
-
-        // ── Form helpers ───────────────────────────────────────────────────────
-
-        onSelectTag(event: any) {
-            this.selectedCpiTenant.Group = event.target.value
         },
     },
     async created() {
