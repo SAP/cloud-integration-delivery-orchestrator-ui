@@ -38,7 +38,7 @@ const tenants: CpiTenant[] = [
 ]
 
 describe('DeliveryFlowView (Phase 2 execution plan & historical fallback)', () => {
-  it('renders stage tree keyed by tenant IDs from executionPlan', () => {
+  it('renders stage tree keyed by tenant IDs from resolvedTopology', () => {
     const dr: DeliveryRequest = {
       ID: 1,
       Name: 'DR-1',
@@ -48,8 +48,8 @@ describe('DeliveryFlowView (Phase 2 execution plan & historical fallback)', () =
       ArtifactTenantOperations: [],
       SourceTenant: tenants[0],
       DeliveryRule: { ID: 1, Name: 'r1' } as DeliveryRequest['DeliveryRule'],
-      executionPlan: {
-        planVersion: 1,
+      resolvedTopology: {
+        version: 1,
         origin: { topologyId: 5, topologyName: 'prod-rollout', revision: 2, generatedAt: '2026-12-12T00:00:00Z' },
         transportMode: 'TMS',
         stages: [
@@ -81,7 +81,7 @@ describe('DeliveryFlowView (Phase 2 execution plan & historical fallback)', () =
     ])
   })
 
-  it('renders read-only historical operation list when executionPlan is absent', () => {
+  it('renders read-only historical operation list when resolvedTopology is absent', () => {
     const op: ArtifactTenantOperation = {
       ID: 101,
       DeliveryRequestID: 2,
@@ -115,7 +115,7 @@ describe('DeliveryFlowView (Phase 2 execution plan & historical fallback)', () =
       ArtifactTenantOperations: [op],
       SourceTenant: tenants[0],
       DeliveryRule: { ID: 1, Name: 'r1' } as DeliveryRequest['DeliveryRule'],
-      executionPlan: null,
+      resolvedTopology: null,
       Approvers: [],
       ApprovedBy: 'bob',
       ApprovedAt: '2026-11-01T00:00:00Z',

@@ -27,7 +27,7 @@ vi.mock('@/components/DataTable.vue', () => ({ default: {
   name: 'DataTable', props: ['data', 'rowClick', 'handleAdd', 'customToolBars'],
   template: '<div><button v-for="row in data" :key="row.id" @click="rowClick(row)">{{ row.name }}</button><button v-if="handleAdd" @click="handleAdd()">Create</button><button v-for="bar in customToolBars ?? []" :key="bar.text" @click="bar.func(data.slice(0, 1))">{{ bar.text }}</button></div>',
 } }))
-vi.mock('@/components/TopologyPlanPanel.vue', () => ({ default: { name: 'TopologyPlanPanel', template: '<div />' } }))
+vi.mock('@/components/ResolvedTopologyPanel.vue', () => ({ default: { name: 'ResolvedTopologyPanel', template: '<div />' } }))
 vi.mock('@/components/TopologyImportDialog.vue', () => ({ default: {
   name: 'TopologyImportDialog', props: ['open', 'topologyId', 'baseRevision', 'initialYaml', 'conflictReloading', 'conflictError'], emits: ['applied', 'conflict', 'close'], template: '<div />',
 } }))

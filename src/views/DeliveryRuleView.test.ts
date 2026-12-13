@@ -34,11 +34,11 @@ vi.mock('@/components/DataTable.vue', () => ({
   },
 }))
 
-vi.mock('@/components/TopologyPlanPanel.vue', () => ({
+vi.mock('@/components/ResolvedTopologyPanel.vue', () => ({
   default: {
-    name: 'TopologyPlanPanel',
-    props: ['plan', 'violations', 'rejections'],
-    template: '<div class="plan-summary">{{ plan?.origin?.topologyName ?? "no-plan" }}</div>',
+    name: 'ResolvedTopologyPanel',
+    props: ['resolvedTopology', 'violations', 'rejections'],
+    template: '<div class="plan-summary">{{ resolvedTopology?.origin?.topologyName ?? "none" }}</div>',
   },
 }))
 
@@ -69,11 +69,11 @@ function makeRule(overrides: Partial<DeliveryRule> = {}): DeliveryRule {
   }
 }
 
-function withPlan(detail: TopologyDetail): TopologyDetail {
+function withResolved(detail: TopologyDetail): TopologyDetail {
   return {
     ...detail,
-    plan: {
-      planVersion: 1,
+    resolvedTopology: {
+      version: 1,
       origin: { topologyId: detail.id, topologyName: detail.name, revision: detail.currentRevision, generatedAt: '2026-12-09T00:00:00Z' },
       transportMode: detail.document.transportMode,
       stages: [{ name: 'src', role: 'SOURCE', members: [{ tenantId: 1, tenant: 't-src' }] }],
@@ -92,7 +92,7 @@ describe('DeliveryRuleView (Phase 1 topology binding)', () => {
       makeRule({ ID: 2, Name: 'beta-unbound', TopologyID: null, Topology: null }),
     ])
     vi.mocked(GetTopologies).mockResolvedValue([topologyDetail(10, 2), topologyDetail(20, 1)])
-    vi.mocked(GetTopology).mockImplementation(id => Promise.resolve(withPlan(topologyDetail(id, 2))))
+    vi.mocked(GetTopology).mockImplementation(id => Promise.resolve(withResolved(topologyDetail(id, 2))))
     vi.mocked(UpsertDeliveryRule).mockResolvedValue(makeRule())
     vi.mocked(DeleteDeliveryRule).mockResolvedValue({} as Awaited<ReturnType<typeof DeleteDeliveryRule>>)
     Object.defineProperty(window, '$toast', { configurable: true, value: { warning: vi.fn(), success: vi.fn(), error: vi.fn() } })
@@ -171,11 +171,11 @@ describe('DeliveryRuleView (Phase 1 topology binding)', () => {
     select.element.dispatchEvent(new CustomEvent('change', { detail: { selectedOption: { value: '10' } } }))
     select.element.dispatchEvent(new CustomEvent('change', { detail: { selectedOption: { value: '20' } } }))
 
-    second.resolve(withPlan(topologyDetail(20, 1)))
+    second.resolve(withResolved(topologyDetail(20, 1)))
     await flushPromises()
     expect(wrapper.find('.plan-summary').text()).toBe('topology-20')
 
-    first.resolve(withPlan(topologyDetail(10, 2)))
+    first.resolve(withResolved(topologyDetail(10, 2)))
     await flushPromises()
     expect(wrapper.find('.plan-summary').text()).toBe('topology-20')
   })

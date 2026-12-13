@@ -191,4 +191,19 @@ describe('api service helpers', () => {
     expect(DeriveArtifactOpAgg(makeOp({ RequestState: 'READY', ImportState: 'QUEUED', DeployState: 'NOT_STARTED' }))).toBe('QUEUED')
     expect(DeriveArtifactOpAgg(makeOp({ RequestState: 'REQUESTING', ImportState: 'NOT_STARTED', DeployState: 'NOT_STARTED' }))).toBe('REQUESTING')
   })
+
+  it('sends contentSeq in Approve and calls refreshTopology endpoint in RefreshDrTopology', async () => {
+    mocks.httpPost.mockResolvedValue({ ID: 42, contentSeq: 3 })
+    const { Approve, RefreshDrTopology } = await loadApi()
+
+    await Approve(42, 'looks good', 3)
+    expect(mocks.httpPost).toHaveBeenCalledWith('/api/v1/deliveryRequest/approve', {
+      deliveryRequestId: 42,
+      comment: 'looks good',
+      contentSeq: 3,
+    })
+
+    await RefreshDrTopology(42)
+    expect(mocks.httpPost).toHaveBeenCalledWith('/api/v1/deliveryRequest/42/refreshTopology')
+  })
 })

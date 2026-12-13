@@ -43,9 +43,9 @@
         <ui5-message-strip v-else-if="ruleTopologyError" design="Negative" hide-close-button>
           {{ ruleTopologyError }}
         </ui5-message-strip>
-        <TopologyPlanPanel
+        <ResolvedTopologyPanel
           v-else-if="ruleTopologyDetail"
-          :plan="ruleTopologyDetail.plan"
+          :resolved-topology="ruleTopologyDetail.resolvedTopology"
           :violations="ruleTopologyDetail.violations"
           :rejections="ruleTopologyDetail.rejections"
         />
@@ -110,7 +110,7 @@
 import { defineComponent } from 'vue'
 import DataTable from '@/components/DataTable.vue'
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue'
-import TopologyPlanPanel from '@/components/TopologyPlanPanel.vue'
+import ResolvedTopologyPanel from '@/components/ResolvedTopologyPanel.vue'
 import { deliveryRequestColumns, type ToolBar } from '@/service/consts'
 import { DeleteDeliveryRequest, GetDeliveryRequests, CreateDeliveryRequest, GetDeliveryRules, GetTopology, CurrentUser, GetDrCounts } from '@/service/api';
 import type { DeliveryRequest, DeliveryRule, TopologyDetail } from '@/service/model';
@@ -135,7 +135,7 @@ import "@ui5/webcomponents/dist/ToolbarButton.js"
 import "@ui5/webcomponents/dist/SegmentedButton.js"
 import "@ui5/webcomponents/dist/SegmentedButtonItem.js"
 export default defineComponent({
-  components: { DataTable, ConfirmDeleteDialog, TopologyPlanPanel },
+  components: { DataTable, ConfirmDeleteDialog, ResolvedTopologyPanel },
   setup() {
     const { hasScope } = useAuth()
     const { fetchUserInfo } = useUserCache()
@@ -251,7 +251,7 @@ export default defineComponent({
         this.ruleTopologyDetail = detail
       } catch (e) {
         if (this.ruleTopologySeq !== seq || !this.showModal) return
-        this.ruleTopologyError = `Unable to load topology plan: ${requestError(e).message}`
+        this.ruleTopologyError = `Unable to load resolved topology: ${requestError(e).message}`
       } finally {
         if (this.ruleTopologySeq === seq) {
           this.ruleTopologyLoading = false

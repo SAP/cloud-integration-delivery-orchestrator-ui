@@ -181,12 +181,12 @@
           <ui5-label>Version/Delivery</ui5-label>
           <p class="text availability">{{ deliveryRequest.DeliveryRule?.Name }}</p>
         </div>
-        <div v-if="deliveryRequest.executionPlan" class="product-info-cell">
-          <ui5-label>Topology Plan</ui5-label>
+        <div v-if="deliveryRequest.resolvedTopology" class="product-info-cell">
+          <ui5-label>Topology</ui5-label>
           <p class="text availability">
-            {{ deliveryRequest.executionPlan.origin.topologyName }}
-            · rev {{ deliveryRequest.executionPlan.origin.revision }}
-            · {{ deliveryRequest.executionPlan.transportMode }}
+            {{ deliveryRequest.resolvedTopology.origin.topologyName }}
+            · rev {{ deliveryRequest.resolvedTopology.origin.revision }}
+            · {{ deliveryRequest.resolvedTopology.transportMode }}
           </p>
         </div>
         <div class="product-info-cell">
@@ -467,6 +467,14 @@
                   </ui5-button>
 
                 </div>
+                <ui5-message-strip v-if="approveConflictNotice" design="Warning" hide-close-button style="margin-top: 0.75rem;">
+                  {{ approveConflictNotice }}
+                </ui5-message-strip>
+                <div v-if="approveErrors.length" style="display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.75rem;">
+                  <ui5-message-strip v-for="(msg, idx) in approveErrors" :key="idx" design="Negative" hide-close-button>
+                    {{ msg }}
+                  </ui5-message-strip>
+                </div>
               </div>
               <div style="display: flex; flex-direction: column" v-else>
                 <ui5-label>
@@ -474,12 +482,28 @@
                   {{ uaaUsers[deliveryRequest.ApprovedBy]?.email ?? (uaaUserInfo(deliveryRequest.ApprovedBy), '') }}
                 </ui5-label>
               </div>
-              <div v-if="deliveryRequest.executionPlan" style="margin-top: 1rem; border-top: 1px solid var(--sapList_BorderColor, #ddd); padding-top: 0.75rem;">
-                <ui5-label style="display: block; margin-bottom: 0.35rem;">
-                  Plan from {{ deliveryRequest.executionPlan.origin.topologyName }} (rev {{ deliveryRequest.executionPlan.origin.revision }})
-                  · generated {{ toLocalTime(deliveryRequest.executionPlan.origin.generatedAt) }}
-                </ui5-label>
-                <TopologyPlanPanel :plan="deliveryRequest.executionPlan" />
+              <div v-if="deliveryRequest.resolvedTopology" style="margin-top: 1rem; border-top: 1px solid var(--sapList_BorderColor, #ddd); padding-top: 0.75rem;">
+                <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.35rem; flex-wrap: wrap;">
+                  <ui5-label>
+                    Resolved from {{ deliveryRequest.resolvedTopology.origin.topologyName }} (rev {{ deliveryRequest.resolvedTopology.origin.revision }})
+                    · generated {{ toLocalTime(deliveryRequest.resolvedTopology.origin.generatedAt) }}
+                  </ui5-label>
+                  <ui5-button
+                    v-if="canRefreshTopology"
+                    icon="refresh"
+                    design="Transparent"
+                    :disabled="refreshingTopology"
+                    @click="handleRefreshTopology"
+                  >
+                    {{ refreshingTopology ? 'Refreshing…' : 'Refresh Topology' }}
+                  </ui5-button>
+                </div>
+                <div v-if="refreshTopologyErrors.length" style="display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.5rem;">
+                  <ui5-message-strip v-for="(msg, idx) in refreshTopologyErrors" :key="idx" design="Negative" hide-close-button>
+                    {{ msg }}
+                  </ui5-message-strip>
+                </div>
+                <ResolvedTopologyPanel :resolved-topology="deliveryRequest.resolvedTopology" />
               </div>
             </div>
           </ui5-wizard-step>
@@ -509,20 +533,36 @@
         </ui5-wizard>
       </ui5-tab>
 
-      <!-- Tab: Execution Plan (read-only in Phase 2) -->
-      <ui5-tab text="Execution Plan" icon="org-chart">
+      <!-- Tab: Resolved Topology -->
+      <ui5-tab text="Resolved Topology" icon="org-chart">
         <div style="padding: 1rem; display: flex; flex-direction: column; gap: 0.75rem;">
-          <template v-if="deliveryRequest.executionPlan">
+          <template v-if="deliveryRequest.resolvedTopology">
             <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
-              <ui5-tag design="Information">{{ deliveryRequest.executionPlan.origin.topologyName }}</ui5-tag>
-              <ui5-tag design="Neutral">revision {{ deliveryRequest.executionPlan.origin.revision }}</ui5-tag>
-              <ui5-tag design="Neutral">{{ deliveryRequest.executionPlan.transportMode }}</ui5-tag>
-              <ui5-label>Generated at {{ toLocalTime(deliveryRequest.executionPlan.origin.generatedAt) }}</ui5-label>
+              <ui5-tag design="Information">{{ deliveryRequest.resolvedTopology.origin.topologyName }}</ui5-tag>
+              <ui5-tag design="Neutral">revision {{ deliveryRequest.resolvedTopology.origin.revision }}</ui5-tag>
+              <ui5-tag design="Neutral">{{ deliveryRequest.resolvedTopology.transportMode }}</ui5-tag>
+              <ui5-tag v-if="deliveryRequest.ApprovedAt" design="Positive">Frozen</ui5-tag>
+              <ui5-tag v-else design="Information">Draft</ui5-tag>
+              <ui5-label>Generated at {{ toLocalTime(deliveryRequest.resolvedTopology.origin.generatedAt) }}</ui5-label>
+              <ui5-button
+                v-if="canRefreshTopology"
+                icon="refresh"
+                design="Emphasized"
+                :disabled="refreshingTopology"
+                @click="handleRefreshTopology"
+              >
+                {{ refreshingTopology ? 'Refreshing…' : 'Refresh Topology' }}
+              </ui5-button>
             </div>
-            <TopologyPlanPanel :plan="deliveryRequest.executionPlan" />
+            <div v-if="refreshTopologyErrors.length" style="display: flex; flex-direction: column; gap: 0.35rem;">
+              <ui5-message-strip v-for="(msg, idx) in refreshTopologyErrors" :key="idx" design="Negative" hide-close-button>
+                {{ msg }}
+              </ui5-message-strip>
+            </div>
+            <ResolvedTopologyPanel :resolved-topology="deliveryRequest.resolvedTopology" />
           </template>
           <ui5-message-strip v-else design="Information" hide-close-button>
-            Historical delivery request created before topology cutover — no execution plan is stored.
+            Historical delivery request created before topology cutover — no resolved topology is stored.
           </ui5-message-strip>
         </div>
       </ui5-tab>
@@ -648,16 +688,18 @@ import {
   UaaEmailSearch,
   RequestApprove,
   Approve,
+  RefreshDrTopology,
   CurrentUser,
   CancelDeliveryRequest,
   GetGitRepoConfig,
 } from '@/service/api'
+import { isRecord, requestError } from '@/service/topologyGuards'
 import { CANCELLABLE_STATUSES, type ConditionType } from '@/service/statuses'
 import { toLocalTime } from '@/service/consts'
 import type { DeliveryRequest, CpiTenant, Package, Artifact, ArtifactTenantOperation, UserInfo, Condition } from '@/service/model'
 import DeliveryFlowView from './DeliveryFlowView.vue'
 import CpiTransportFlowView from './CpiTransportFlowView.vue'
-import TopologyPlanPanel from '@/components/TopologyPlanPanel.vue'
+import ResolvedTopologyPanel from '@/components/ResolvedTopologyPanel.vue'
 import ArtifactOpTag from '@/components/ArtifactOpTag.vue'
 import CodeCompareSelectionBar from '@/components/CodeCompareSelectionBar.vue'
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue'
@@ -732,7 +774,7 @@ export default {
   components: {
     DeliveryFlowView,
     CpiTransportFlowView,
-    TopologyPlanPanel,
+    ResolvedTopologyPanel,
     ConfirmDeleteDialog,
     ArtifactOpTag,
     CodeCompareSelectionBar,
@@ -773,6 +815,10 @@ export default {
       syncingStatus: false,
       generatingTrsLoading: false,
       approveStepLoading: false,
+      approveConflictNotice: '',
+      approveErrors: [] as string[],
+      refreshingTopology: false,
+      refreshTopologyErrors: [] as string[],
       showCancelDialog: false,
       cancelReason: '',
       cancelingDr: false,
@@ -838,11 +884,51 @@ export default {
         this.approveStepLoading = false
       }
     },
+    extractIssueMessages(e: unknown): string[] {
+      const err = requestError(e)
+      if (Array.isArray(err.details) && err.details.length > 0) {
+        return err.details.map(item => {
+          if (isRecord(item) && typeof item.message === 'string') {
+            const stage = typeof item.stage === 'string' && item.stage ? ` [${item.stage}]` : ''
+            const code = typeof item.code === 'string' && item.code ? item.code : ''
+            return `${code}${stage}${code || stage ? ': ' : ''}${item.message}`
+          }
+          return String(item)
+        })
+      }
+      return [err.message]
+    },
+    async handleRefreshTopology() {
+      if (this.refreshingTopology || !this.canRefreshTopology) return
+      this.refreshingTopology = true
+      this.refreshTopologyErrors = []
+      this.approveConflictNotice = ''
+      try {
+        const updated = await RefreshDrTopology(this.deliveryRequest.ID)
+        this.deliveryRequest = updated
+        window.$toast?.success?.('Resolved topology refreshed.')
+      } catch (e) {
+        this.refreshTopologyErrors = this.extractIssueMessages(e)
+      } finally {
+        this.refreshingTopology = false
+      }
+    },
     async handleApprove() {
       this.approveStepLoading = true
+      this.approveConflictNotice = ''
+      this.approveErrors = []
       try {
-        await Approve(this.deliveryRequest.ID, '')
+        await Approve(this.deliveryRequest.ID, '', this.deliveryRequest.contentSeq ?? 0)
         window.$toast?.success?.('Delivery Request approved.')
+        await this.refresh()
+      } catch (e) {
+        const err = requestError(e)
+        if (err.status === 409 && err.code === 'CONTENT_CHANGED') {
+          this.approveConflictNotice = 'Delivery request content was updated since you opened this page. Reloading latest content — please review again before approving.'
+          await this.refresh()
+        } else {
+          this.approveErrors = this.extractIssueMessages(e)
+        }
       } finally {
         this.approveStepLoading = false
       }
@@ -929,7 +1015,13 @@ export default {
       ).length
       try {
         this.updatingOps = true
-        await UpdateDeliveryRequest(this.deliveryRequest)
+        await UpdateDeliveryRequest({
+          ID: this.deliveryRequest.ID,
+          Name: this.deliveryRequest.Name,
+          Description: this.deliveryRequest.Description,
+          JiraLink: this.deliveryRequest.JiraLink,
+          DeliveryRuleID: this.deliveryRequest.DeliveryRule?.ID,
+        })
         const draftOps = UpdateOps(this.deliveryRequest.ID, this.draftSourceOps.map(d => d.op))
         const delOps = DeleteOps(this.deliveryRequest.ID, this.deleteOps.map(op => op.ID))
         const insertOps = InsertOps(this.deliveryRequest.ID, this.addOps)
@@ -1254,6 +1346,15 @@ export default {
     canCancel(): boolean {
       return CANCELLABLE_STATUSES.has(this.deliveryRequest.AggregateStatus)
     },
+    canRefreshTopology(): boolean {
+      return (
+        Boolean(this.deliveryRequest.resolvedTopology) &&
+        !this.deliveryRequest.ApprovedAt &&
+        (this.deliveryRequest.AggregateStatus === 'PENDING' ||
+          this.deliveryRequest.AggregateStatus === 'WAITING_APPROVAL') &&
+        this.hasScope('DeliveryRequest.Operate')
+      )
+    },
     allOps(): ArtifactTenantOperation[] { //will not change unless refresh
       return this.deliveryRequest.ArtifactTenantOperations || []
     },
@@ -1273,11 +1374,11 @@ export default {
       for (const t of this.cpiTenants) {
         byId[t.ID] = t
       }
-      const plan = this.deliveryRequest.executionPlan
-      if (plan) {
+      const resolved = this.deliveryRequest.resolvedTopology
+      if (resolved) {
         const seen = new Set<number>()
         const out: CpiTenant[] = []
-        for (const stage of plan.stages) {
+        for (const stage of resolved.stages) {
           if (stage.role === 'SOURCE') continue
           for (const m of stage.members) {
             if (m.tenantId === sourceId || seen.has(m.tenantId)) continue

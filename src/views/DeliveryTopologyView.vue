@@ -19,7 +19,7 @@ import '@ui5/webcomponents/dist/ToolbarButton.js'
 import '@ui5/webcomponents-icons/dist/copy.js'
 import '@ui5/webcomponents-icons/dist/download.js'
 import DataTable from '@/components/DataTable.vue'
-import TopologyPlanPanel from '@/components/TopologyPlanPanel.vue'
+import ResolvedTopologyPanel from '@/components/ResolvedTopologyPanel.vue'
 import TopologyImportDialog from '@/components/TopologyImportDialog.vue'
 import { DeleteTopology, ExportTopologyYaml, GetTopologies, GetTopology, GetTopologyRevisions } from '@/service/api'
 import type { Column, ToolBar } from '@/service/consts'
@@ -433,9 +433,9 @@ onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; c
     </div>
 
     <ui5-tabcontainer>
-      <ui5-tab text="Plan" selected>
-        <TopologyPlanPanel
-          :plan="selected.plan"
+      <ui5-tab text="Resolved" selected>
+        <ResolvedTopologyPanel
+          :resolved-topology="selected.resolvedTopology"
           :violations="selected.violations"
           :rejections="selected.rejections"
         />

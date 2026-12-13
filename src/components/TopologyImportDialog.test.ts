@@ -13,7 +13,7 @@ vi.mock('@ui5/webcomponents/dist/ToolbarButton.js', () => ({}))
 vi.mock('@ui5/webcomponents/dist/MessageStrip.js', () => ({}))
 vi.mock('@ui5/webcomponents/dist/Text.js', () => ({}))
 vi.mock('@ui5/webcomponents/dist/Tag.js', () => ({}))
-vi.mock('./TopologyPlanPanel.vue', () => ({ default: { name: 'TopologyPlanPanel', template: '<div />' } }))
+vi.mock('./ResolvedTopologyPanel.vue', () => ({ default: { name: 'ResolvedTopologyPanel', template: '<div />' } }))
 vi.mock('@/service/api', () => ({ CreateTopologyYaml: vi.fn(), UpdateTopologyYaml: vi.fn() }))
 
 describe('TopologyImportDialog input and request correctness', () => {

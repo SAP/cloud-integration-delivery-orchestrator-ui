@@ -1,4 +1,4 @@
-import type { ExecutionPlan, LabelPlanResult, PlanChange, PlanExclusion, PlanStage, TopologyIssue, TopologyPreview } from './model'
+import type { LabelPlanResult, ResolvedStage, ResolvedTopology, TopologyChange, TopologyExclusion, TopologyIssue, TopologyPreview } from './model'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -14,27 +14,27 @@ function isIssue(value: unknown): value is TopologyIssue {
     optional(value.path, isString) && optional(value.stage, isString) && optional(value.tenants, v => arrayOf(v, isString))
 }
 
-function isChange(value: unknown): value is PlanChange {
+function isChange(value: unknown): value is TopologyChange {
   return isRecord(value) && isString(value.kind) && optional(value.stage, isString) &&
     optional(value.from, isString) && optional(value.to, isString) && optional(value.tenants, v => arrayOf(v, isString))
 }
 
-function isExclusion(value: unknown): value is PlanExclusion {
+function isExclusion(value: unknown): value is TopologyExclusion {
   return isRecord(value) && isString(value.stage) && isString(value.tenant) &&
     isString(value.cause) && ['SPEC_EXCLUDE', 'NOT_READY', 'UNREACHABLE', 'NOT_FOUND'].includes(value.cause) &&
     optional(value.tenantId, isNumber) && optional(value.detail, isString)
 }
 
-function isStage(value: unknown): value is PlanStage {
+function isStage(value: unknown): value is ResolvedStage {
   return isRecord(value) && isString(value.name) && (value.role === 'SOURCE' || value.role === 'STAGE') &&
     optional(value.upstream, isString) &&
     (value.entry === undefined || (isRecord(value.entry) && typeof value.entry.requireApproval === 'boolean')) &&
     (value.exit === undefined || (isRecord(value.exit) && isString(value.exit.threshold) && ['ALL', 'ANY', 'AT_LEAST_N'].includes(value.exit.threshold) && optional(value.exit.n, isNumber))) &&
-    arrayOf(value.members, (member): member is PlanStage['members'][number] => isRecord(member) && isNumber(member.tenantId) && isString(member.tenant))
+    arrayOf(value.members, (member): member is ResolvedStage['members'][number] => isRecord(member) && isNumber(member.tenantId) && isString(member.tenant))
 }
 
-function isExecutionPlan(value: unknown): value is ExecutionPlan {
-  return isRecord(value) && isNumber(value.planVersion) && (value.transportMode === 'TMS' || value.transportMode === 'DIRECT') &&
+function isResolvedTopology(value: unknown): value is ResolvedTopology {
+  return isRecord(value) && isNumber(value.version) && (value.transportMode === 'TMS' || value.transportMode === 'DIRECT') &&
     isRecord(value.origin) && isNumber(value.origin.topologyId) && isString(value.origin.topologyName) &&
     isNumber(value.origin.revision) && isString(value.origin.generatedAt) && arrayOf(value.stages, isStage) &&
     isRecord(value.report) && optional(value.report.excluded, v => arrayOf(v, isExclusion)) && optional(value.report.warnings, v => arrayOf(v, isIssue))
@@ -45,7 +45,7 @@ export function isTopologyPreview(value: unknown): value is TopologyPreview {
     optional(value.topologyId, isNumber) && optional(value.revision, isNumber) &&
     optional(value.referencedRuleCount, isNumber) &&
     arrayOf(value.violations, isIssue) && arrayOf(value.warnings, isIssue) && arrayOf(value.rejections, isIssue) &&
-    arrayOf(value.changes, isChange) && (value.plan === null || isExecutionPlan(value.plan))
+    arrayOf(value.changes, isChange) && (value.resolvedTopology === null || isResolvedTopology(value.resolvedTopology))
 }
 
 export function isLabelPlanResult(value: unknown): value is LabelPlanResult {

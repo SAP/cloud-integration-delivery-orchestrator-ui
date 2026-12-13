@@ -1,6 +1,6 @@
 <template>
     <HistoricalOpsTable
-        v-if="!deliveryRequest?.executionPlan"
+        v-if="!deliveryRequest?.resolvedTopology"
         :operations="deliveryRequest?.ArtifactTenantOperations || []"
         :cpi-tenants="cpiTenants"
         :source-tenant-id="deliveryRequest?.SourceTenant?.ID"
@@ -51,7 +51,7 @@ const tenantById = computed<Record<number, CpiTenant>>(() => {
 })
 
 const stageNodes = computed<Node[]>(() => {
-    const plan = props.deliveryRequest?.executionPlan
+    const plan = props.deliveryRequest?.resolvedTopology
     if (!plan) return []
     const hasChildren: Record<string, boolean> = {}
     for (const st of plan.stages) {
@@ -80,7 +80,7 @@ const stageNodes = computed<Node[]>(() => {
 })
 
 const stageEdges = computed<Edge[]>(() => {
-    const plan = props.deliveryRequest?.executionPlan
+    const plan = props.deliveryRequest?.resolvedTopology
     if (!plan) return []
     return plan.stages
         .filter(stage => !!stage.upstream)

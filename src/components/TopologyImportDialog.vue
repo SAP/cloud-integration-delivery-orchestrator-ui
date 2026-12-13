@@ -7,7 +7,7 @@ import '@ui5/webcomponents/dist/ToolbarButton.js'
 import '@ui5/webcomponents/dist/MessageStrip.js'
 import '@ui5/webcomponents/dist/Text.js'
 import '@ui5/webcomponents/dist/Tag.js'
-import TopologyPlanPanel from '@/components/TopologyPlanPanel.vue'
+import ResolvedTopologyPanel from '@/components/ResolvedTopologyPanel.vue'
 import { CreateTopologyYaml, UpdateTopologyYaml } from '@/service/api'
 import { isTopologyPreview, readStringValue, requestError } from '@/service/topologyGuards'
 import type { TopologyPreview } from '@/service/model'
@@ -242,8 +242,8 @@ async function onFile(event: Event) {
             {{ preview.referencedRuleCount }} {{ preview.referencedRuleCount === 1 ? 'rule' : 'rules' }} referencing
           </ui5-tag>
         </div>
-        <TopologyPlanPanel
-          :plan="preview.plan"
+        <ResolvedTopologyPanel
+          :resolved-topology="preview.resolvedTopology"
           :rejections="preview.rejections"
           :violations="preview.violations"
           :warnings="preview.warnings"

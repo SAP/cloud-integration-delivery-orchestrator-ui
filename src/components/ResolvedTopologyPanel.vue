@@ -3,32 +3,32 @@ import { computed } from 'vue'
 import '@ui5/webcomponents/dist/Tag.js'
 import '@ui5/webcomponents/dist/Text.js'
 import '@ui5/webcomponents/dist/MessageStrip.js'
-import type { ExecutionPlan, PlanChange, PlanExclusion, PlanStage, TopologyIssue } from '@/service/model'
+import type { ResolvedStage, ResolvedTopology, TopologyChange, TopologyExclusion, TopologyIssue } from '@/service/model'
 
 const props = defineProps<{
-  plan: ExecutionPlan | null
+  resolvedTopology: ResolvedTopology | null
   rejections?: TopologyIssue[]
   violations?: TopologyIssue[]
   warnings?: TopologyIssue[]
-  changes?: PlanChange[]
+  changes?: TopologyChange[]
 }>()
 
 // Stages arrive parents-first; depth is derived from the upstream chain.
-const stages = computed<{ stage: PlanStage; depth: number; excluded: PlanExclusion[] }[]>(() => {
-  const plan = props.plan
-  if (!plan) return []
+const stages = computed<{ stage: ResolvedStage; depth: number; excluded: TopologyExclusion[] }[]>(() => {
+  const resolved = props.resolvedTopology
+  if (!resolved) return []
   const depth: Record<string, number> = {}
-  return plan.stages.map(s => {
+  return resolved.stages.map(s => {
     depth[s.name] = s.upstream ? (depth[s.upstream] ?? 0) + 1 : 0
     return {
       stage: s,
       depth: depth[s.name],
-      excluded: (plan.report.excluded ?? []).filter(x => x.stage === s.name),
+      excluded: (resolved.report.excluded ?? []).filter(x => x.stage === s.name),
     }
   })
 })
 
-const allWarnings = computed(() => [...(props.warnings ?? []), ...(props.plan?.report.warnings ?? [])])
+const allWarnings = computed(() => [...(props.warnings ?? []), ...(props.resolvedTopology?.report.warnings ?? [])])
 
 const causeDesign: Record<string, string> = {
   SPEC_EXCLUDE: 'Neutral',
@@ -37,7 +37,7 @@ const causeDesign: Record<string, string> = {
   NOT_FOUND: 'Negative',
 }
 
-function gate(s: PlanStage): string {
+function gate(s: ResolvedStage): string {
   if (s.role === 'SOURCE') return 'source'
   const parts: string[] = []
   if (s.entry?.requireApproval) parts.push('entry: approval')
@@ -45,7 +45,7 @@ function gate(s: PlanStage): string {
   return parts.join(' · ')
 }
 
-function changeText(c: PlanChange): string {
+function changeText(c: TopologyChange): string {
   const t = c.tenants?.length ? ` ${c.tenants.join(', ')}` : ''
   const ft = c.from !== undefined || c.to !== undefined ? ` (${c.from || '—'} → ${c.to || '—'})` : ''
   return `${c.kind}${c.stage ? ` [${c.stage}]` : ''}${ft}${t}`
@@ -53,7 +53,7 @@ function changeText(c: PlanChange): string {
 </script>
 
 <template>
-  <div class="plan-panel">
+  <div class="resolved-panel">
     <ui5-message-strip v-for="(e, i) in violations ?? []" :key="`e${i}`" design="Negative" hide-close-button>
       {{ e.path ? `${e.path}: ` : '' }}{{ e.message }}
     </ui5-message-strip>
@@ -71,9 +71,9 @@ function changeText(c: PlanChange): string {
       <div v-for="(c, i) in changes" :key="`c${i}`" class="mono">{{ changeText(c) }}</div>
     </div>
 
-    <template v-if="plan">
+    <template v-if="resolvedTopology">
       <ui5-text class="section-title">
-        Execution plan · {{ plan.transportMode }}
+        Resolved topology · {{ resolvedTopology.transportMode }}
       </ui5-text>
       <div v-for="row in stages" :key="row.stage.name" class="stage" :style="{ marginLeft: `${row.depth * 1.5}rem` }">
         <div class="stage-header">
@@ -94,7 +94,7 @@ function changeText(c: PlanChange): string {
 </template>
 
 <style scoped>
-.plan-panel { display: flex; flex-direction: column; gap: 0.5rem; }
+.resolved-panel { display: flex; flex-direction: column; gap: 0.5rem; }
 .section-title { font-weight: bold; margin-top: 0.5rem; }
 .stage { border-left: 3px solid var(--sapList_BorderColor, #ddd); padding: 0.25rem 0 0.25rem 0.75rem; }
 .stage-header { display: flex; gap: 0.75rem; align-items: baseline; }

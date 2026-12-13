@@ -6,7 +6,7 @@ describe('topology response guards', () => {
   it('accepts a valid preview and rejects malformed issue and plan fields', () => {
     expect(isTopologyPreview(topologyPreview())).toBe(true)
     expect(isTopologyPreview({ ...topologyPreview(), violations: [{ code: 'INVALID', message: 3 }] })).toBe(false)
-    expect(isTopologyPreview({ ...topologyPreview(), plan: { stages: [] } })).toBe(false)
+    expect(isTopologyPreview({ ...topologyPreview(), resolvedTopology: { stages: [] } })).toBe(false)
     expect(isTopologyPreview([])).toBe(false)
   })
 

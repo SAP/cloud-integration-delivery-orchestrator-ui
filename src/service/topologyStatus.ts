@@ -12,10 +12,10 @@ export function labelPreviewStatus(result: LabelPlanResult) {
 }
 
 export function topologyPreviewStatus(result: TopologyPreview, update: boolean) {
-  const changes = update ? `${count(result.changes.length, 'plan change')}. ` : result.plan
-    ? `${count(result.plan.stages.length, 'stage')}. ${count(result.plan.stages.reduce((total, stage) => total + stage.members.length, 0), 'execution member')}. `
+  const changes = update ? `${count(result.changes.length, 'topology change')}. ` : result.resolvedTopology
+    ? `${count(result.resolvedTopology.stages.length, 'stage')}. ${count(result.resolvedTopology.stages.reduce((total, stage) => total + stage.members.length, 0), 'resolved member')}. `
     : ''
-  const warnings = result.warnings.length + (result.plan?.report.warnings?.length ?? 0)
+  const warnings = result.warnings.length + (result.resolvedTopology?.report.warnings?.length ?? 0)
   return `Topology preview complete. ${changes}${count(result.violations.length, 'error')}. ` +
     `${count(result.rejections.length, 'DR creation rejection')}. ${count(warnings, 'warning')}.`
 }

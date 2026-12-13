@@ -1,6 +1,6 @@
 <template>
   <HistoricalOpsTable
-    v-if="!deliveryRequest?.executionPlan"
+    v-if="!deliveryRequest?.resolvedTopology"
     :operations="deliveryRequest?.ArtifactTenantOperations || []"
     :cpi-tenants="cpiTenants"
     :source-tenant-id="deliveryRequest?.SourceTenant?.ID"
@@ -37,7 +37,7 @@ import type {
   ArtifactTenantOperation,
   CpiTenant,
   DeliveryRequest,
-  PlanStage,
+  ResolvedStage,
 } from '@/service/model'
 import CpiTransportNode from '@/components/CpiTransportNode.vue'
 import HistoricalOpsTable from '@/components/HistoricalOpsTable.vue'
@@ -67,7 +67,7 @@ const tenantById = computed<Record<number, CpiTenant>>(() => {
 })
 
 const nodes = computed<Node[]>(() => {
-  const plan = props.deliveryRequest?.executionPlan
+  const plan = props.deliveryRequest?.resolvedTopology
   if (!plan) return []
   const out: Node[] = []
   for (const stage of plan.stages) {
@@ -94,9 +94,9 @@ const nodes = computed<Node[]>(() => {
 })
 
 const edges = computed<Edge[]>(() => {
-  const plan = props.deliveryRequest?.executionPlan
+  const plan = props.deliveryRequest?.resolvedTopology
   if (!plan) return []
-  const byName: Record<string, PlanStage> = {}
+  const byName: Record<string, ResolvedStage> = {}
   for (const st of plan.stages) {
     byName[st.name] = st
   }

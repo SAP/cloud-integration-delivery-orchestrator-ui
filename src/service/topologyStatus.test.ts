@@ -24,19 +24,19 @@ describe('operation feedback summaries', () => {
       violations: [{ code: 'I4', message: 'detailed error' }],
       rejections: [{ code: 'STAGE_EMPTY', message: 'detailed rejection' }],
       warnings: [{ code: 'UNKNOWN_FIELD', message: 'detailed warning' }],
-      plan: { planVersion: 1, origin: { topologyId: 1, topologyName: 'rollout', revision: 1, generatedAt: 'now' }, transportMode: 'DIRECT',
+      resolvedTopology: { version: 1, origin: { topologyId: 1, topologyName: 'rollout', revision: 1, generatedAt: 'now' }, transportMode: 'DIRECT',
         stages: [{ name: 'src', role: 'SOURCE', members: [{ tenantId: 1, tenant: 'src' }] }], report: { warnings: [{ code: 'W1', message: 'route detail' }] } },
     })
     const text = topologyPreviewStatus(result, false)
     expect(text).toContain('1 stage')
-    expect(text).toContain('1 execution member')
+    expect(text).toContain('1 resolved member')
     expect(text).toContain('1 error')
     expect(text).toContain('1 DR creation rejection')
     expect(text).toContain('2 warnings')
     expect(text).not.toContain('detailed')
   })
 
-  it('counts plan changes for an update preview', () => {
-    expect(topologyPreviewStatus(topologyPreview({ changes: [{ kind: 'STAGE_ADDED' }, { kind: 'STAGE_REMOVED' }] }), true)).toContain('2 plan changes')
+  it('counts topology changes for an update preview', () => {
+    expect(topologyPreviewStatus(topologyPreview({ changes: [{ kind: 'STAGE_ADDED' }, { kind: 'STAGE_REMOVED' }] }), true)).toContain('2 topology changes')
   })
 })

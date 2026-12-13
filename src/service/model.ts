@@ -56,6 +56,14 @@ export interface CreateDeliveryRequestInput {
   DeliveryRuleID: number
 }
 
+export interface UpdateDeliveryRequestInput {
+  ID: number
+  Name: string
+  Description?: string
+  JiraLink?: string
+  DeliveryRuleID?: number
+}
+
 export interface DeliveryRequest {
   ID:             number;
   Name:           string;
@@ -65,7 +73,8 @@ export interface DeliveryRequest {
   ArtifactTenantOperations:ArtifactTenantOperation[];
   SourceTenant:   CpiTenant;   // mandatory
   DeliveryRule:   DeliveryRule;
-  executionPlan?: ExecutionPlan | null;
+  resolvedTopology?: ResolvedTopology | null;
+  contentSeq?:    number;
   Approvers:      string[]; // user_ids
   ApprovedBy:     string; // 
   ApprovedAt:     string;
@@ -657,21 +666,21 @@ export interface TopologyDocument {
   stages: TopologyDocStage[]
 }
 
-export interface PlanMember {
+export interface ResolvedMember {
   tenantId: number
   tenant: string
 }
 
-export interface PlanStage {
+export interface ResolvedStage {
   name: string
   role: 'SOURCE' | 'STAGE'
   upstream?: string
   entry?: { requireApproval: boolean }
   exit?: { threshold: Threshold; n?: number }
-  members: PlanMember[]
+  members: ResolvedMember[]
 }
 
-export interface PlanExclusion {
+export interface TopologyExclusion {
   stage: string
   tenantId?: number
   tenant: string
@@ -679,15 +688,15 @@ export interface PlanExclusion {
   detail?: string
 }
 
-export interface ExecutionPlan {
-  planVersion: number
+export interface ResolvedTopology {
+  version: number
   origin: { topologyId: number; topologyName: string; revision: number; generatedAt: string }
   transportMode: TransportMode
-  stages: PlanStage[]
-  report: { excluded?: PlanExclusion[]; warnings?: TopologyIssue[] }
+  stages: ResolvedStage[]
+  report: { excluded?: TopologyExclusion[]; warnings?: TopologyIssue[] }
 }
 
-export interface PlanChange {
+export interface TopologyChange {
   kind: string
   stage?: string
   from?: string
@@ -704,9 +713,9 @@ export interface TopologyPreview {
   referencedRuleCount?: number
   violations: TopologyIssue[]
   warnings: TopologyIssue[]
-  plan: ExecutionPlan | null
+  resolvedTopology: ResolvedTopology | null
   rejections: TopologyIssue[]
-  changes: PlanChange[]
+  changes: TopologyChange[]
 }
 
 export interface TopologySummary {
@@ -720,7 +729,7 @@ export interface TopologySummary {
 }
 
 export interface TopologyDetail extends TopologySummary {
-  plan: ExecutionPlan | null
+  resolvedTopology: ResolvedTopology | null
   violations: TopologyIssue[]
   rejections: TopologyIssue[]
 }
@@ -750,7 +759,7 @@ export interface LabelExecutionChange {
   kind: 'MEMBERS_ADDED' | 'MEMBERS_REMOVED'
   stage: string
   tenants: string[]
-  excluded?: PlanExclusion[]
+  excluded?: TopologyExclusion[]
 }
 
 export interface LabelPlanResult {

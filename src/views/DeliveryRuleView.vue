@@ -68,9 +68,9 @@
                 <ui5-message-strip v-else-if="topologyPreviewError" design="Negative" hide-close-button>
                     {{ topologyPreviewError }}
                 </ui5-message-strip>
-                <TopologyPlanPanel
+                <ResolvedTopologyPanel
                     v-else-if="selectedTopologyDetail"
-                    :plan="selectedTopologyDetail.plan"
+                    :resolved-topology="selectedTopologyDetail.resolvedTopology"
                     :violations="selectedTopologyDetail.violations"
                     :rejections="selectedTopologyDetail.rejections"
                 />
@@ -136,7 +136,7 @@
 <script lang="ts">
 import { defineComponent } from 'vue'
 import DataTable from '@/components/DataTable.vue'
-import TopologyPlanPanel from '@/components/TopologyPlanPanel.vue'
+import ResolvedTopologyPanel from '@/components/ResolvedTopologyPanel.vue'
 import { type ToolBar, deliveryRuleColumns } from '@/service/consts'
 import {
     GetDeliveryRules,
@@ -166,7 +166,7 @@ import { useAuth } from '@/composables/useAuth'
 type RuleFilterKey = 'All' | 'Active' | 'Unbound' | 'Skip Approve' | 'Require Jira'
 
 export default defineComponent({
-    components: { DataTable, TopologyPlanPanel },
+    components: { DataTable, ResolvedTopologyPanel },
     setup() {
         const { hasScope } = useAuth()
         return { hasScope }
@@ -230,7 +230,7 @@ export default defineComponent({
                 this.selectedTopologyDetail = detail
             } catch (e) {
                 if (this.previewSequence !== seq || !this.showModal) return
-                this.topologyPreviewError = `Unable to load topology plan: ${requestError(e).message}`
+                this.topologyPreviewError = `Unable to load resolved topology: ${requestError(e).message}`
             } finally {
                 if (this.previewSequence === seq) {
                     this.topologyPreviewLoading = false
