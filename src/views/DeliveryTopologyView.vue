@@ -345,7 +345,7 @@ async function onFormConflict() {
   try {
     const detail = await GetTopology(target.id)
     if (!alive || formConflictSequence !== epoch || formTarget.value !== target) return
-    formTarget.value = { ...target, revision: detail.currentRevision }
+    formTarget.value = { ...target, revision: detail.currentRevision, document: detail.document }
     if (selectedId === target.id) {
       void select(detail, true, detail)
     }

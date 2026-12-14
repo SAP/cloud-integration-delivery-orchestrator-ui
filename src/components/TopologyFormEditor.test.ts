@@ -148,6 +148,92 @@ describe('TopologyFormEditor', () => {
     wrapper.unmount()
   })
 
+  describe('after a revision conflict the parent reloads a newer baseRevision (P2 Decision 10)', () => {
+    const latestDoc: TopologyDocument = {
+      ...initialDoc,
+      stages: [
+        initialDoc.stages[0],
+        { name: 'prod', upstream: 'src', members: { selector: { env: 'prod', region: 'eu' } } },
+      ],
+    }
+    const conflictError = {
+      status: 409,
+      message: 'topology has been modified by someone else',
+      data: { code: 'TOPOLOGY_REVISION_CONFLICT' },
+    }
+
+    async function mountInConflict() {
+      vi.mocked(UpdateTopologyDocument)
+        .mockResolvedValueOnce({ dryRun: true, result: topologyPreview({ topologyId: 7, revision: 4, changed: true }) })
+        .mockRejectedValueOnce(conflictError)
+        .mockResolvedValue({ dryRun: true, result: topologyPreview({ topologyId: 7, revision: 6, changed: true }) })
+      const wrapper = mount(TopologyFormEditor, {
+        props: { open: true, topologyId: 7, baseRevision: 3, initialDocument: initialDoc, tenants, labelUsage },
+      })
+      vi.advanceTimersByTime(300)
+      await flushPromises()
+      const applyBtn = wrapper.findAll('ui5-toolbar-button').find(b => b.attributes('text') === 'Apply')
+      await applyBtn!.trigger('click')
+      await flushPromises()
+      expect(wrapper.emitted('conflict')).toHaveLength(1)
+
+      // Parent reloads: newer revision and latest document arrive as props.
+      await wrapper.setProps({ baseRevision: 5, initialDocument: latestDoc })
+      vi.advanceTimersByTime(300)
+      await flushPromises()
+      return wrapper
+    }
+
+    const applyButton = (wrapper: Awaited<ReturnType<typeof mountInConflict>>) =>
+      wrapper.findAll('ui5-toolbar-button').find(b => b.attributes('text') === 'Apply')!
+
+    it('keeps the conflict notice and blocks Apply after the new revision is previewed', async () => {
+      const wrapper = await mountInConflict()
+
+      expect(UpdateTopologyDocument).toHaveBeenLastCalledWith(7, 5, expect.objectContaining({ name: 'commerce-prod' }), true)
+      expect(wrapper.text()).toContain('now revision 5')
+      expect(wrapper.find('.keep-edits-btn').exists()).toBe(true)
+      expect(applyButton(wrapper).attributes('disabled')).toBe('true')
+      wrapper.unmount()
+    })
+
+    it('keeping the edits clears the conflict and applies against the new revision', async () => {
+      const wrapper = await mountInConflict()
+
+      await wrapper.find('.keep-edits-btn').trigger('click')
+      vi.advanceTimersByTime(300)
+      await flushPromises()
+
+      expect(wrapper.find('.keep-edits-btn').exists()).toBe(false)
+      expect(applyButton(wrapper).attributes('disabled')).toBe('false')
+      await applyButton(wrapper).trigger('click')
+      await flushPromises()
+      expect(UpdateTopologyDocument).toHaveBeenLastCalledWith(7, 5, expect.any(Object), false)
+      wrapper.unmount()
+    })
+
+    it('discarding the edits reloads the latest document', async () => {
+      const wrapper = await mountInConflict()
+
+      await wrapper.find('.discard-edits-btn').trigger('click')
+      vi.advanceTimersByTime(300)
+      await flushPromises()
+
+      expect(wrapper.find('.keep-edits-btn').exists()).toBe(false)
+      expect(UpdateTopologyDocument).toHaveBeenLastCalledWith(
+        7,
+        5,
+        expect.objectContaining({
+          stages: expect.arrayContaining([
+            expect.objectContaining({ name: 'prod', members: { selector: { env: 'prod', region: 'eu' } } }),
+          ]),
+        }),
+        true,
+      )
+      wrapper.unmount()
+    })
+  })
+
   it('creates a new topology via CreateTopologyDocument when topologyId is omitted', async () => {
     vi.mocked(CreateTopologyDocument)
       .mockResolvedValueOnce({ dryRun: true, result: topologyPreview({ topologyId: 0, revision: 1, changed: true }) })

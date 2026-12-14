@@ -247,7 +247,7 @@ async function runDryRun(sig: string, doc: TopologyDocument) {
   if (isUpdate.value && (!props.topologyId || !props.baseRevision)) return
   const seq = ++previewSeq
   previewLoading.value = true
-  error.value = ''
+  if (!conflict.value) error.value = ''
   try {
     const res = isUpdate.value
       ? await UpdateTopologyDocument(props.topologyId!, props.baseRevision!, doc, true)
@@ -256,7 +256,6 @@ async function runDryRun(sig: string, doc: TopologyDocument) {
     if (!isTopologyPreview(res?.result)) throw new Error('Invalid preview response.')
     preview.value = res.result
     previewedFor.value = sig
-    conflict.value = false
   } catch (e) {
     if (!alive || !props.open || previewSeq !== seq) return
     const err = requestError(e)
@@ -306,17 +305,31 @@ watch(draftSignature, () => {
   scheduleDryRun()
 })
 
-// Re-run preview automatically once baseRevision refreshes after a 409 conflict.
+// After a 409 the parent reloads the latest revision. The draft is still based on the
+// old one, so the conflict stays until the user keeps or discards their edits; applying
+// silently against the new baseRevision would revert the other user's changes.
 watch(
   () => props.baseRevision,
   (next, prev) => {
     if (props.open && isUpdate.value && next && next !== prev) {
-      conflict.value = false
-      error.value = ''
+      if (conflict.value) {
+        error.value = `Topology has been modified by someone else (now revision ${next}). Your edits are based on an older revision: review the changes against the latest revision, then keep your edits or discard them.`
+      }
       scheduleDryRun()
     }
   },
 )
+
+function keepMyEdits() {
+  conflict.value = false
+  error.value = ''
+  scheduleDryRun()
+}
+
+function discardMyEdits() {
+  initFromProps()
+  scheduleDryRun()
+}
 
 onBeforeUnmount(() => {
   alive = false
@@ -698,6 +711,10 @@ function onBeforeClose(event: Event) {
         <ui5-message-strip v-else-if="error" :design="conflict ? 'Critical' : 'Negative'" hide-close-button>
           {{ error }}
         </ui5-message-strip>
+        <div v-if="conflict && !conflictReloading && !conflictError" class="conflict-actions">
+          <ui5-button class="keep-edits-btn" design="Default" @click="keepMyEdits">Keep my edits</ui5-button>
+          <ui5-button class="discard-edits-btn" design="Transparent" @click="discardMyEdits">Discard my edits and load latest</ui5-button>
+        </div>
 
         <TopologyGraph
           :resolved-topology="preview?.resolvedTopology ?? null"
@@ -750,6 +767,10 @@ function onBeforeClose(event: Event) {
   gap: 0.75rem;
   overflow-y: auto;
   padding-right: 0.25rem;
+}
+.conflict-actions {
+  display: flex;
+  gap: 0.5rem;
 }
 .field-row {
   display: flex;

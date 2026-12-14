@@ -450,11 +450,27 @@
                   </span>
                 </div>
 
+                <ui5-message-strip
+                  v-if="contentChangedSinceReview"
+                  class="content-changed-notice"
+                  design="Warning"
+                  hide-close-button
+                  style="margin-top: 0.75rem;"
+                >
+                  This delivery request was changed by another update after you reviewed it (artifacts or resolved topology). Review the latest content before approving.
+                  <ui5-button
+                    class="ack-content-btn"
+                    design="Transparent"
+                    @click="acknowledgeContentChange"
+                  >I have reviewed the latest content</ui5-button>
+                </ui5-message-strip>
+
                 <div style="display: flex; margin-top:20px">
                   <!-- Approve/Skip Approval button -->
                   <ui5-button
                     v-if="hasScope('DeliveryRequest.Operate')"
-                    :disabled="approveInfo.disable"
+                    class="approve-btn"
+                    :disabled="approveInfo.disable || contentChangedSinceReview"
                     :design="approveInfo.disable ? 'Attention' : 'Positive'"
                     :loading="approveStepLoading"
                     :loading-delay="0"
@@ -827,6 +843,9 @@ export default {
       generatingTrsLoading: false,
       approveStepLoading: false,
       approveConflictNotice: '',
+      // Content sequence the user has reviewed. Approval binds to it, not to whatever
+      // a background (WebSocket) refresh loaded (RFC 032 P2 Decision 6).
+      reviewedContentSeq: null as number | null,
       approveErrors: [] as string[],
       refreshingTopology: false,
       refreshTopologyErrors: [] as string[],
@@ -940,6 +959,7 @@ export default {
       try {
         const updated = await RefreshDrTopology(this.deliveryRequest.ID)
         this.deliveryRequest = updated
+        this.markContentReviewed()
         void this.loadDrift()
         window.$toast?.success?.('Resolved topology refreshed.')
       } catch (e) {
@@ -953,14 +973,14 @@ export default {
       this.approveConflictNotice = ''
       this.approveErrors = []
       try {
-        await Approve(this.deliveryRequest.ID, '', this.deliveryRequest.contentSeq ?? 0)
+        await Approve(this.deliveryRequest.ID, '', this.reviewedContentSeq ?? this.deliveryRequest.contentSeq ?? 0)
         window.$toast?.success?.('Delivery Request approved.')
         await this.refresh()
       } catch (e) {
         const err = requestError(e)
         if (err.status === 409 && err.code === 'CONTENT_CHANGED') {
           this.approveConflictNotice = 'Delivery request content was updated since you opened this page. Reloading latest content — please review again before approving.'
-          await this.refresh()
+          await this.refresh({ acknowledge: true })
         } else {
           this.approveErrors = this.extractIssueMessages(e)
         }
@@ -984,9 +1004,19 @@ export default {
         this.refreshingOps = false
       }
     },
-    async refresh() {
+    markContentReviewed() {
+      this.reviewedContentSeq = this.deliveryRequest.contentSeq ?? 0
+    },
+    acknowledgeContentChange() {
+      this.markContentReviewed()
+      this.approveConflictNotice = ''
+    },
+    // acknowledge: the reload follows the user's own content change or an explicit
+    // review prompt, so the loaded content counts as reviewed.
+    async refresh(options: { acknowledge?: boolean } = {}) {
       this.lastRefreshAt = Date.now()
       this.deliveryRequest = await GetDeliveryRequest(this.id)
+      if (options.acknowledge || this.reviewedContentSeq === null) this.markContentReviewed()
       void this.loadDrift()
 
       // load packages from PIR; artifacts are loaded lazily per package on selection
@@ -1062,7 +1092,7 @@ export default {
         const delOps = DeleteOps(this.deliveryRequest.ID, this.deleteOps.map(op => op.ID))
         const insertOps = InsertOps(this.deliveryRequest.ID, this.addOps)
         await Promise.all([draftOps, insertOps, delOps])
-        await this.refresh()
+        await this.refresh({ acknowledge: true })
         if (trGeneratingCount > 0) {
           this.step1Message = {
             type: 'Information',
@@ -1381,6 +1411,13 @@ export default {
   computed: {
     canCancel(): boolean {
       return CANCELLABLE_STATUSES.has(this.deliveryRequest.AggregateStatus)
+    },
+    contentChangedSinceReview(): boolean {
+      return (
+        this.reviewedContentSeq !== null &&
+        !this.deliveryRequest.ApprovedAt &&
+        (this.deliveryRequest.contentSeq ?? 0) !== this.reviewedContentSeq
+      )
     },
     canRefreshTopology(): boolean {
       return (
