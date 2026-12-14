@@ -213,6 +213,14 @@
       </div>
     </ui5-dynamic-page-header>
 
+    <DrDriftBanner
+      :drift="driftReport"
+      :frozen="Boolean(deliveryRequest.ApprovedAt)"
+      :can-refresh="canRefreshTopology"
+      :refreshing="refreshingTopology"
+      @refresh="handleRefreshTopology"
+    />
+
     <!-- Tab Container: Delivery Flow | Code Compare | Logs -->
     <ui5-tabcontainer tab-layout="Inline">
       <ui5-tab text="Delivery Flow" icon="workflow-tasks" selected>
@@ -689,6 +697,7 @@ import {
   RequestApprove,
   Approve,
   RefreshDrTopology,
+  GetDrDrift,
   CurrentUser,
   CancelDeliveryRequest,
   GetGitRepoConfig,
@@ -696,10 +705,11 @@ import {
 import { isRecord, requestError } from '@/service/topologyGuards'
 import { CANCELLABLE_STATUSES, type ConditionType } from '@/service/statuses'
 import { toLocalTime } from '@/service/consts'
-import type { DeliveryRequest, CpiTenant, Package, Artifact, ArtifactTenantOperation, UserInfo, Condition } from '@/service/model'
+import type { DeliveryRequest, DrDriftReport, CpiTenant, Package, Artifact, ArtifactTenantOperation, UserInfo, Condition } from '@/service/model'
 import DeliveryFlowView from './DeliveryFlowView.vue'
 import CpiTransportFlowView from './CpiTransportFlowView.vue'
 import ResolvedTopologyPanel from '@/components/ResolvedTopologyPanel.vue'
+import DrDriftBanner from '@/components/DrDriftBanner.vue'
 import ArtifactOpTag from '@/components/ArtifactOpTag.vue'
 import CodeCompareSelectionBar from '@/components/CodeCompareSelectionBar.vue'
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog.vue'
@@ -775,6 +785,7 @@ export default {
     DeliveryFlowView,
     CpiTransportFlowView,
     ResolvedTopologyPanel,
+    DrDriftBanner,
     ConfirmDeleteDialog,
     ArtifactOpTag,
     CodeCompareSelectionBar,
@@ -819,6 +830,8 @@ export default {
       approveErrors: [] as string[],
       refreshingTopology: false,
       refreshTopologyErrors: [] as string[],
+      driftReport: null as DrDriftReport | null,
+      driftSeq: 0,
       showCancelDialog: false,
       cancelReason: '',
       cancelingDr: false,
@@ -898,6 +911,27 @@ export default {
       }
       return [err.message]
     },
+    async loadDrift() {
+      const seq = ++this.driftSeq
+      const dr = this.deliveryRequest
+      if (
+        !dr?.ID ||
+        !dr.resolvedTopology ||
+        dr.AggregateStatus === 'DEPLOYED' ||
+        dr.AggregateStatus === 'CANCELED'
+      ) {
+        this.driftReport = null
+        return
+      }
+      try {
+        const report = await GetDrDrift(dr.ID)
+        if (this.driftSeq !== seq) return
+        this.driftReport = report
+      } catch {
+        if (this.driftSeq !== seq) return
+        this.driftReport = null
+      }
+    },
     async handleRefreshTopology() {
       if (this.refreshingTopology || !this.canRefreshTopology) return
       this.refreshingTopology = true
@@ -906,6 +940,7 @@ export default {
       try {
         const updated = await RefreshDrTopology(this.deliveryRequest.ID)
         this.deliveryRequest = updated
+        void this.loadDrift()
         window.$toast?.success?.('Resolved topology refreshed.')
       } catch (e) {
         this.refreshTopologyErrors = this.extractIssueMessages(e)
@@ -952,6 +987,7 @@ export default {
     async refresh() {
       this.lastRefreshAt = Date.now()
       this.deliveryRequest = await GetDeliveryRequest(this.id)
+      void this.loadDrift()
 
       // load packages from PIR; artifacts are loaded lazily per package on selection
       this.packagesLoading = true

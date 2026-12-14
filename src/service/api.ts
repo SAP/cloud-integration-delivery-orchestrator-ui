@@ -1,6 +1,6 @@
 import axios from 'axios'
 import http from './http'
-import type { AnsStatus, ApiEndpoint, Artifact, ArtifactTenantOperation, AppCount, BackfillTechIDResult, BootstrapJob, BootstrapPreview, CentralTmsContext, ConnectivityStatus, CpiTenant, CreateDeliveryRequestInput, CreateDRFromMismatchRequest, CreateDRFromMismatchResponse, DeliverOpRequest, DeliveryRequest, DeliveryRule, GenerateTRResponse, GitOwnerInfo, GitRepoConfig, GitRepoInfo, JiraConfig, LabelPlanResult, LabelUsage, NodeTransportRequest, OperationCondition, OperationsHistoryFilters, OperationsHistoryResponse, Package, PreviewDRResponse, RuntimeArtifact, TenantTopologyMembership, TmsExtensionOverview, TmsRoutesResponse, TopologyDetail, TopologyPreview, TopologyRevisionInfo, TopologySummary, TransportNode, TransportRoute, TriggerResult, UpdateDeliveryRequestInput, UserInfo, VersionCompareIncludedPackage, VersionCompareResponse, VersionCompareSummaryItem } from './model'
+import type { AnsStatus, ApiEndpoint, Artifact, ArtifactTenantOperation, AppCount, BackfillTechIDResult, BootstrapJob, BootstrapPreview, CentralTmsContext, ConnectivityStatus, CpiTenant, CreateDeliveryRequestInput, CreateDRFromMismatchRequest, CreateDRFromMismatchResponse, DeliverOpRequest, DeliveryRequest, DeliveryRule, DrDriftReport, GenerateTRResponse, GitOwnerInfo, GitRepoConfig, GitRepoInfo, JiraConfig, LabelPlanResult, LabelUsage, NodeTransportRequest, OperationCondition, OperationsHistoryFilters, OperationsHistoryResponse, Package, PreviewDRResponse, RuntimeArtifact, TenantTopologyMembership, TmsExtensionOverview, TmsRoutesResponse, TopologyDetail, TopologyPreview, TopologyRevisionInfo, TopologySummary, TransportNode, TransportRoute, TriggerResult, UpdateDeliveryRequestInput, UserInfo, VersionCompareIncludedPackage, VersionCompareResponse, VersionCompareSummaryItem } from './model'
 import type { AggregateStatus, DeployState, ImportState, RequestState } from './statuses'
 
 export const GetDrCounts = () => {
@@ -186,6 +186,10 @@ export const UpdateDeliveryRequest = (req: UpdateDeliveryRequestInput) => {
 
 export const RefreshDrTopology = (drID: number): Promise<DeliveryRequest> => {
   return http.post(`/api/v1/deliveryRequest/${drID}/refreshTopology`) as Promise<DeliveryRequest>
+}
+
+export const GetDrDrift = (drID: number): Promise<DrDriftReport> => {
+  return http.get(`/api/v1/deliveryRequest/${drID}/drift`, { silentError: true } as any) as Promise<DrDriftReport>
 }
 
 export const DeleteDeliveryRequest = (id: number) => {

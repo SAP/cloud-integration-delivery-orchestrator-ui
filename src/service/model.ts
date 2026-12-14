@@ -779,3 +779,21 @@ export interface TenantTopologyMembership {
   status: 'MEMBER' | 'NOT_READY' | 'UNREACHABLE'
   detail?: string
 }
+
+export interface DrDriftChange extends TopologyChange {
+  excluded?: TopologyExclusion[]
+}
+
+export type DriftUnavailable = 'TOPOLOGY_DELETED' | 'TMS_UNREADABLE'
+
+export interface DrDriftReport {
+  computed: boolean
+  topologyId?: number
+  topologyName?: string
+  snapRevision?: number
+  nowRevision?: number
+  generatedAt?: string
+  changes: DrDriftChange[]
+  unavailable?: DriftUnavailable | ''
+  ruleTopologyNote?: string
+}

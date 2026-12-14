@@ -206,4 +206,12 @@ describe('api service helpers', () => {
     await RefreshDrTopology(42)
     expect(mocks.httpPost).toHaveBeenCalledWith('/api/v1/deliveryRequest/42/refreshTopology')
   })
+
+  it('calls GET /api/v1/deliveryRequest/:id/drift in GetDrDrift', async () => {
+    mocks.httpGet.mockResolvedValue({ computed: true, changes: [] })
+    const { GetDrDrift } = await loadApi()
+
+    await GetDrDrift(42)
+    expect(mocks.httpGet).toHaveBeenCalledWith('/api/v1/deliveryRequest/42/drift', { silentError: true })
+  })
 })
