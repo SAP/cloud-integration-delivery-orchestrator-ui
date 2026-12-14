@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { labelPreviewStatus, topologyPreviewStatus } from './topologyStatus'
+import { deriveTmsRequirement, labelPreviewStatus, topologyPreviewStatus } from './topologyStatus'
 import { topologyPreview } from '@/test/topologyFixtures'
 import type { LabelPlanResult } from './model'
 
@@ -38,5 +38,19 @@ describe('operation feedback summaries', () => {
 
   it('counts topology changes for an update preview', () => {
     expect(topologyPreviewStatus(topologyPreview({ changes: [{ kind: 'STAGE_ADDED' }, { kind: 'STAGE_REMOVED' }] }), true)).toContain('2 topology changes')
+  })
+
+  it('derives TMS extension requirement from matched TMS topologies regardless of readiness', () => {
+    expect(deriveTmsRequirement([])).toEqual({ required: false, topologies: [] })
+    expect(deriveTmsRequirement([
+      { topologyId: 1, topology: 'direct-only', transportMode: 'DIRECT', stage: 'prod', status: 'MEMBER' },
+    ])).toEqual({ required: false, topologies: [] })
+
+    expect(deriveTmsRequirement([
+      { topologyId: 1, topology: 'direct-only', transportMode: 'DIRECT', stage: 'prod', status: 'MEMBER' },
+      { topologyId: 2, topology: 'tms-b', transportMode: 'TMS', stage: 'prod', status: 'NOT_READY', detail: 'not started' },
+      { topologyId: 3, topology: 'tms-a', transportMode: 'TMS', stage: 'ctest', status: 'UNREACHABLE', detail: 'missing route' },
+      { topologyId: 2, topology: 'tms-b', transportMode: 'TMS', stage: 'prod', status: 'NOT_READY' },
+    ])).toEqual({ required: true, topologies: ['tms-a', 'tms-b'] })
   })
 })

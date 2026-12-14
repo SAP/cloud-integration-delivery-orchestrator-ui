@@ -20,10 +20,13 @@ import '@ui5/webcomponents-icons/dist/copy.js'
 import '@ui5/webcomponents-icons/dist/download.js'
 import DataTable from '@/components/DataTable.vue'
 import ResolvedTopologyPanel from '@/components/ResolvedTopologyPanel.vue'
+import TopologyGraph from '@/components/TopologyGraph.vue'
+import TopologyTmsView from '@/components/TopologyTmsView.vue'
 import TopologyImportDialog from '@/components/TopologyImportDialog.vue'
-import { DeleteTopology, ExportTopologyYaml, GetTopologies, GetTopology, GetTopologyRevisions } from '@/service/api'
+import TopologyFormEditor from '@/components/TopologyFormEditor.vue'
+import { DeleteTopology, ExportTopologyYaml, GetCpiTenants, GetLabelUsage, GetTopologies, GetTopology, GetTopologyRevisions, GetTopologyTmsView } from '@/service/api'
 import type { Column, ToolBar } from '@/service/consts'
-import type { TopologyDetail, TopologyPreview, TopologyRevisionInfo, TopologySummary } from '@/service/model'
+import type { CpiTenant, LabelUsage, TmsView, TopologyDetail, TopologyDocument, TopologyPreview, TopologyRevisionInfo, TopologySummary } from '@/service/model'
 import { useAuth } from '@/composables/useAuth'
 import { isRecord, readStringValue, requestError } from '@/service/topologyGuards'
 import StatusAnnouncement from '@/components/StatusAnnouncement.vue'
@@ -36,6 +39,9 @@ const topologies = ref<TopologySummary[]>([])
 const loading = ref(false)
 const selected = ref<TopologyDetail | null>(null)
 const detailLoading = ref(false)
+const tmsView = ref<TmsView | null>(null)
+const tmsViewLoading = ref(false)
+const tmsViewError = ref('')
 const yamlText = ref('')
 const revisions = ref<TopologyRevisionInfo[]>([])
 const diffFrom = ref(0)
@@ -59,6 +65,9 @@ function clearSelection() {
   compareSequence++
   selectedId = undefined
   selected.value = null
+  tmsView.value = null
+  tmsViewLoading.value = false
+  tmsViewError.value = ''
   yamlText.value = ''
   revisions.value = []
   diffContainer.value?.replaceChildren()
@@ -70,6 +79,15 @@ const importForUpdate = ref(false)
 const importTarget = ref<{ id: number; revision: number; yaml: string } | null>(null)
 const conflictReloading = ref(false)
 const conflictError = ref('')
+
+const formOpen = ref(false)
+const formForUpdate = ref(false)
+const formTarget = ref<{ id: number; revision: number; document: TopologyDocument } | null>(null)
+const formConflictReloading = ref(false)
+const formConflictError = ref('')
+const editorTenants = ref<CpiTenant[]>([])
+const editorLabelUsage = ref<LabelUsage[]>([])
+let formConflictSequence = 0
 
 const columns: Column[] = [
   { type: 'selection', multiple: false },
@@ -96,6 +114,7 @@ const columns: Column[] = [
 ]
 
 const toolBars: ToolBar<TopologySummary>[] = [
+  { text: 'New (Form)', func: () => openFormCreate() },
   { text: 'Delete', func: (rows: TopologySummary[]) => onDelete(rows) },
 ]
 
@@ -126,6 +145,9 @@ async function select(row: TopologySummary, keepAnnouncement = false, preloaded?
   selectedId = id
   compareSequence++
   selected.value = null
+  tmsView.value = null
+  tmsViewLoading.value = false
+  tmsViewError.value = ''
   yamlText.value = ''
   revisions.value = []
   diffContainer.value?.replaceChildren()
@@ -147,6 +169,9 @@ async function select(row: TopologySummary, keepAnnouncement = false, preloaded?
     diffTo.value = detail.currentRevision
     diffFrom.value = Math.max(1, detail.currentRevision - 1)
     diffContainer.value?.replaceChildren()
+    if (detail.document.transportMode === 'TMS') {
+      void loadTmsView(id, request)
+    }
     return detail
   } catch (e) {
     if (isSelected(id, request)) {
@@ -155,6 +180,22 @@ async function select(row: TopologySummary, keepAnnouncement = false, preloaded?
     }
   } finally {
     if (isSelected(id, request)) detailLoading.value = false
+  }
+}
+
+async function loadTmsView(id: number, request: number) {
+  tmsViewLoading.value = true
+  tmsViewError.value = ''
+  try {
+    const view = await GetTopologyTmsView(id)
+    if (!isSelected(id, request)) return
+    tmsView.value = view
+  } catch (e) {
+    if (isSelected(id, request)) {
+      tmsViewError.value = `Unable to load Central TMS view: ${requestError(e).message}`
+    }
+  } finally {
+    if (isSelected(id, request)) tmsViewLoading.value = false
   }
 }
 
@@ -246,6 +287,86 @@ function openUpdate() {
   importForUpdate.value = true
   importTarget.value = { id: selected.value.id, revision: selected.value.currentRevision, yaml: yamlText.value }
   importOpen.value = true
+}
+
+async function loadEditorCatalog() {
+  try {
+    const [tenants, usage] = await Promise.all([GetCpiTenants(), GetLabelUsage()])
+    if (!alive) return
+    editorTenants.value = tenants ?? []
+    editorLabelUsage.value = usage ?? []
+  } catch {
+    // Non-fatal: user can still type names/keys even if catalog fetch fails
+  }
+}
+
+function closeForm() {
+  formConflictSequence++
+  formOpen.value = false
+  formTarget.value = null
+  formConflictReloading.value = false
+  formConflictError.value = ''
+}
+
+function openFormCreate() {
+  clearAnnouncement()
+  formConflictSequence++
+  formConflictReloading.value = false
+  formConflictError.value = ''
+  formForUpdate.value = false
+  formTarget.value = null
+  formOpen.value = true
+  void loadEditorCatalog()
+}
+
+function openFormUpdate() {
+  if (!selected.value) return
+  clearAnnouncement()
+  formConflictSequence++
+  formConflictReloading.value = false
+  formConflictError.value = ''
+  formForUpdate.value = true
+  formTarget.value = {
+    id: selected.value.id,
+    revision: selected.value.currentRevision,
+    document: selected.value.document,
+  }
+  formOpen.value = true
+  void loadEditorCatalog()
+}
+
+async function onFormConflict() {
+  const target = formTarget.value
+  if (!target) return
+  const epoch = ++formConflictSequence
+  formConflictReloading.value = true
+  formConflictError.value = ''
+  clearAnnouncement()
+  try {
+    const detail = await GetTopology(target.id)
+    if (!alive || formConflictSequence !== epoch || formTarget.value !== target) return
+    formTarget.value = { ...target, revision: detail.currentRevision }
+    if (selectedId === target.id) {
+      void select(detail, true, detail)
+    }
+  } catch (e) {
+    if (!alive || formConflictSequence !== epoch || formTarget.value !== target) return
+    const err = requestError(e)
+    if (err.status === 404 || err.code === 'TOPOLOGY_NOT_FOUND') {
+      if (selectedId === target.id) clearSelection()
+      void refresh(false)
+      formConflictError.value = 'This topology no longer exists (it may have been deleted).'
+    } else {
+      formConflictError.value = `The topology changed, but loading the latest revision failed: ${err.message}.`
+    }
+  } finally {
+    if (alive && formConflictSequence === epoch) formConflictReloading.value = false
+  }
+}
+
+async function onFormApplied(result: TopologyPreview) {
+  importForUpdate.value = formForUpdate.value
+  await onApplied(result)
 }
 
 async function onApplied(result: TopologyPreview) {
@@ -358,7 +479,7 @@ onMounted(async () => {
     openCreate()
   }
 })
-onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; compareSequence++; conflictSequence++ })
+onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; compareSequence++; conflictSequence++; formConflictSequence++ })
 </script>
 
 <template>
@@ -373,6 +494,19 @@ onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; c
     @close="closeImport"
     @applied="onApplied"
     @conflict="onConflict"
+  />
+  <TopologyFormEditor
+    :open="formOpen"
+    :topology-id="formForUpdate ? formTarget?.id : undefined"
+    :base-revision="formForUpdate ? formTarget?.revision : undefined"
+    :initial-document="formForUpdate ? formTarget?.document : null"
+    :tenants="editorTenants"
+    :label-usage="editorLabelUsage"
+    :conflict-reloading="formConflictReloading"
+    :conflict-error="formConflictError"
+    @close="closeForm"
+    @applied="onFormApplied"
+    @conflict="onFormConflict"
   />
 
   <ui5-dialog
@@ -423,6 +557,7 @@ onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; c
       <ui5-tag design="Neutral">revision {{ selected.currentRevision }}</ui5-tag>
       <ui5-text v-if="selected.document.description" class="muted">{{ selected.document.description }}</ui5-text>
       <span class="spacer" />
+      <ui5-button v-if="canManage" design="Emphasized" @click="openFormUpdate">Edit Form</ui5-button>
       <ui5-button v-if="canManage" @click="openUpdate">Import YAML as new revision</ui5-button>
     </div>
     <div v-if="selected.referencedByRules?.length" class="row">
@@ -434,6 +569,27 @@ onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; c
 
     <ui5-tabcontainer>
       <ui5-tab text="Resolved" selected>
+        <div
+          class="visual-grid"
+          :class="{ 'visual-grid-two': selected.document.transportMode === 'TMS' }"
+        >
+          <div class="visual-pane">
+            <strong>Topology Stage Graph</strong>
+            <TopologyGraph
+              :resolved-topology="selected.resolvedTopology"
+              :document="selected.document"
+              height="280px"
+            />
+          </div>
+          <div v-if="selected.document.transportMode === 'TMS'" class="visual-pane">
+            <TopologyTmsView
+              :view="tmsView"
+              :loading="tmsViewLoading"
+              :error="tmsViewError"
+              height="280px"
+            />
+          </div>
+        </div>
         <ResolvedTopologyPanel
           :resolved-topology="selected.resolvedTopology"
           :violations="selected.violations"
@@ -478,6 +634,12 @@ onBeforeUnmount(() => { alive = false; selectionSequence++; refreshSequence++; c
 .row { display: flex; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
 .yaml { font-family: var(--sapFontMonospaceFamily, monospace); font-size: 0.85rem; background: var(--sapShell_Background, #f5f6f7); padding: 0.75rem; overflow: auto; }
 .rev { display: flex; gap: 0.5rem; align-items: center; margin: 0.25rem 0; }
+.visual-grid { display: grid; grid-template-columns: 1fr; gap: 1rem; margin-bottom: 1rem; }
+.visual-grid-two { grid-template-columns: 1fr 1fr; }
+.visual-pane { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+@media (max-width: 1100px) {
+  .visual-grid-two { grid-template-columns: 1fr; }
+}
 .compare { margin-top: 1rem; }
 .diff { margin-top: 0.5rem; }
 </style>

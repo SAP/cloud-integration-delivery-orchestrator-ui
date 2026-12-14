@@ -311,8 +311,19 @@
                         <div class="tms-extension-section">
                             <div class="status-header" style="margin-bottom: 0.5rem;">
                                 <ui5-text style="font-weight: bold; font-size: 1rem;">TMS Extension</ui5-text>
+                                <ui5-tag
+                                    :design="tmsRequirement.required ? 'Critical' : 'Neutral'"
+                                    style="margin-left: 0.5rem;"
+                                >
+                                    {{ tmsRequirement.required ? 'Required' : 'Optional' }}
+                                </ui5-tag>
                                 <ui5-text style="font-size: 0.8rem; color: var(--sapContent_LabelColor); margin-left: 0.5rem;">
-                                    (optional — only needed for TMS transport)
+                                    <template v-if="tmsRequirement.required">
+                                        Matched by TMS {{ tmsRequirement.topologies.length === 1 ? 'topology' : 'topologies' }}: {{ tmsRequirement.topologies.join(', ') }}
+                                    </template>
+                                    <template v-else>
+                                        Only needed when matched by a TMS topology
+                                    </template>
                                 </ui5-text>
                                 <ui5-busy-indicator v-if="tmsExtensionLoading" size="Small" active style="margin-left: 0.5rem;" />
                             </div>
@@ -545,7 +556,8 @@
                             :tenant-id="selectedCpiTenant.ID"
                             :labels="selectedCpiTenant.Labels"
                             :can-edit="hasScope('CpiTenant.Manage') && hasScope('DeliveryRule.Manage')"
-                            @updated="onLabelsUpdated" />
+                            @updated="onLabelsUpdated"
+                            @memberships="tenantMemberships = $event" />
                     </template>
 
                 </div>
@@ -580,9 +592,10 @@ import {
 } from '@/service/api'
 import type {
     CpiTenant, BootstrapPreview, BootstrapJob,
-    TransportRoute, TenantLifecycleState,
+    TransportRoute, TenantLifecycleState, TenantTopologyMembership,
     TransportNode, TmsExtensionOverview, TmsExtensionState,
 } from '@/service/model'
+import { deriveTmsRequirement } from '@/service/topologyStatus'
 import "@ui5/webcomponents/dist/TableRowAction.js"
 import "@ui5/webcomponents-icons/dist/connected.js"
 import "@ui5/webcomponents-icons/dist/org-chart.js"
@@ -671,6 +684,7 @@ export default defineComponent({
             tmsNodes: [] as TransportNode[],
             tmsLoading: false,
             tmsRoutes: [] as TransportRoute[],
+            tenantMemberships: [] as TenantTopologyMembership[],
         }
     },
     computed: {
@@ -708,6 +722,9 @@ export default defineComponent({
                 { key: 'ContentAssemblyDestStatus', label: 'ContentAssemblyService', value: t.ContentAssemblyDestStatus },
                 { key: 'TransportManagementDestStatus', label: 'TransportManagementService', value: t.TransportManagementDestStatus },
             ]
+        },
+        tmsRequirement() {
+            return deriveTmsRequirement(this.tenantMemberships)
         },
     },
     methods: {
@@ -761,6 +778,7 @@ export default defineComponent({
             this.tmsExtension = null
             this.tmsChangeNode = false
             this.tmsCardMessage = null
+            this.tenantMemberships = []
             // Step derivation: draft → 1; configured → 2; readying/ready → 3
             this.wizardStep = row.LifecycleState === 'draft' ? 1
                 : (row.LifecycleState === 'configured' ? 2 : 3)

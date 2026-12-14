@@ -24,7 +24,10 @@ const props = defineProps<{
   canEdit: boolean
 }>()
 
-const emit = defineEmits<{ (e: 'updated', labels: Record<string, string>): void }>()
+const emit = defineEmits<{
+  (e: 'updated', labels: Record<string, string>): void
+  (e: 'memberships', list: TenantTopologyMembership[]): void
+}>()
 
 type Row = { key: string; value: string }
 
@@ -68,6 +71,7 @@ async function load() {
   usage.value = []
   usageReady.value = false
   memberships.value = []
+  emit('memberships', [])
   busy.value = true
   try {
     const [u, m] = await Promise.all([GetLabelUsage(), GetTenantTopologies(tenantId)])
@@ -75,6 +79,7 @@ async function load() {
     usage.value = u ?? []
     usageReady.value = Array.isArray(u)
     memberships.value = m ?? []
+    emit('memberships', memberships.value)
   } catch (e) {
     if (isCurrent(tenantId, epoch, request)) {
       error.value = requestError(e).message
@@ -251,6 +256,7 @@ async function apply() {
       usage.value = u ?? []
       usageReady.value = Array.isArray(u)
       memberships.value = m ?? []
+      emit('memberships', memberships.value)
       announce(unchanged ? 'Labels saved.' : 'Labels saved. Additional edits still need a preview.')
     } catch (e) {
       if (isCurrent(tenantId, epoch, request)) {

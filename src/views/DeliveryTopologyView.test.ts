@@ -28,11 +28,25 @@ vi.mock('@/components/DataTable.vue', () => ({ default: {
   template: '<div><button v-for="row in data" :key="row.id" @click="rowClick(row)">{{ row.name }}</button><button v-if="handleAdd" @click="handleAdd()">Create</button><button v-for="bar in customToolBars ?? []" :key="bar.text" @click="bar.func(data.slice(0, 1))">{{ bar.text }}</button></div>',
 } }))
 vi.mock('@/components/ResolvedTopologyPanel.vue', () => ({ default: { name: 'ResolvedTopologyPanel', template: '<div />' } }))
+vi.mock('@/components/TopologyGraph.vue', () => ({ default: { name: 'TopologyGraph', template: '<div />' } }))
+vi.mock('@/components/TopologyTmsView.vue', () => ({ default: { name: 'TopologyTmsView', template: '<div />' } }))
+vi.mock('@/components/TopologyFormEditor.vue', () => ({ default: {
+  name: 'TopologyFormEditor', props: ['open', 'topologyId', 'baseRevision', 'initialDocument', 'tenants', 'labelUsage', 'conflictReloading', 'conflictError'], emits: ['applied', 'conflict', 'close'], template: '<div />',
+} }))
 vi.mock('@/components/TopologyImportDialog.vue', () => ({ default: {
   name: 'TopologyImportDialog', props: ['open', 'topologyId', 'baseRevision', 'initialYaml', 'conflictReloading', 'conflictError'], emits: ['applied', 'conflict', 'close'], template: '<div />',
 } }))
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ hasScope: () => true }) }))
-vi.mock('@/service/api', () => ({ DeleteTopology: vi.fn(), ExportTopologyYaml: vi.fn(), GetTopologies: vi.fn(), GetTopology: vi.fn(), GetTopologyRevisions: vi.fn() }))
+vi.mock('@/service/api', () => ({
+  DeleteTopology: vi.fn(),
+  ExportTopologyYaml: vi.fn(),
+  GetCpiTenants: vi.fn(),
+  GetLabelUsage: vi.fn(),
+  GetTopologies: vi.fn(),
+  GetTopology: vi.fn(),
+  GetTopologyRevisions: vi.fn(),
+  GetTopologyTmsView: vi.fn(),
+}))
 
 describe('DeliveryTopologyView response and revision consistency', () => {
   beforeEach(() => {

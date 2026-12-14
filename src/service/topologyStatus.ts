@@ -1,4 +1,23 @@
-import type { LabelPlanResult, TopologyPreview } from './model'
+import type { LabelPlanResult, TenantTopologyMembership, TopologyPreview } from './model'
+
+export interface TmsRequirement {
+  required: boolean
+  topologies: string[]
+}
+
+// Derives whether TMS extension is required for a tenant from its matched
+// topology memberships (RFC 032 02 §2.1, P2 Decision 10): matched by any TMS
+// topology (regardless of readiness status) => required.
+export function deriveTmsRequirement(memberships: TenantTopologyMembership[]): TmsRequirement {
+  const names = new Set<string>()
+  for (const m of memberships) {
+    if (m.transportMode === 'TMS') {
+      names.add(m.topology)
+    }
+  }
+  const topologies = Array.from(names).sort((a, b) => a.localeCompare(b))
+  return { required: topologies.length > 0, topologies }
+}
 
 function count(value: number, name: string) {
   return `${value} ${name}${value === 1 ? '' : 's'}`

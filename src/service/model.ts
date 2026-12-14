@@ -797,3 +797,45 @@ export interface DrDriftReport {
   unavailable?: DriftUnavailable | ''
   ruleTopologyNote?: string
 }
+
+export type TmsRouteKind = 'SUPPORT' | 'W1' | 'W2' | 'OTHER'
+
+export interface TmsViewNode {
+  nodeId: number
+  nodeName: string
+  tenants: string[]
+  stage?: string
+  inTopology: boolean
+  ready: boolean
+}
+
+export interface TmsViewRoute {
+  sourceNodeId: number
+  sourceNodeName: string
+  targetNodeId: number
+  targetNodeName: string
+  kind: TmsRouteKind
+  fromStage?: string
+  toStage?: string
+}
+
+export interface TmsViewMissingRoute {
+  fromStage: string
+  toStage: string
+  targetTenant: string
+  targetNodeId: number
+  targetNodeName: string
+  upstreamTenants: string[]
+  upstreamNodeIds: number[]
+  detail: string
+}
+
+export interface TmsView {
+  available: boolean
+  unavailableReason?: string
+  unavailableDetail?: string
+  nodes: TmsViewNode[]
+  routes: TmsViewRoute[]
+  missingRoutes: TmsViewMissingRoute[]
+  warnings: TopologyIssue[]
+}

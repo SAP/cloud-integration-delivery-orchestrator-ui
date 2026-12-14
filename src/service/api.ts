@@ -1,6 +1,6 @@
 import axios from 'axios'
 import http from './http'
-import type { AnsStatus, ApiEndpoint, Artifact, ArtifactTenantOperation, AppCount, BackfillTechIDResult, BootstrapJob, BootstrapPreview, CentralTmsContext, ConnectivityStatus, CpiTenant, CreateDeliveryRequestInput, CreateDRFromMismatchRequest, CreateDRFromMismatchResponse, DeliverOpRequest, DeliveryRequest, DeliveryRule, DrDriftReport, GenerateTRResponse, GitOwnerInfo, GitRepoConfig, GitRepoInfo, JiraConfig, LabelPlanResult, LabelUsage, NodeTransportRequest, OperationCondition, OperationsHistoryFilters, OperationsHistoryResponse, Package, PreviewDRResponse, RuntimeArtifact, TenantTopologyMembership, TmsExtensionOverview, TmsRoutesResponse, TopologyDetail, TopologyPreview, TopologyRevisionInfo, TopologySummary, TransportNode, TransportRoute, TriggerResult, UpdateDeliveryRequestInput, UserInfo, VersionCompareIncludedPackage, VersionCompareResponse, VersionCompareSummaryItem } from './model'
+import type { AnsStatus, ApiEndpoint, Artifact, ArtifactTenantOperation, AppCount, BackfillTechIDResult, BootstrapJob, BootstrapPreview, CentralTmsContext, ConnectivityStatus, CpiTenant, CreateDeliveryRequestInput, CreateDRFromMismatchRequest, CreateDRFromMismatchResponse, DeliverOpRequest, DeliveryRequest, DeliveryRule, DrDriftReport, GenerateTRResponse, GitOwnerInfo, GitRepoConfig, GitRepoInfo, JiraConfig, LabelPlanResult, LabelUsage, NodeTransportRequest, OperationCondition, OperationsHistoryFilters, OperationsHistoryResponse, Package, PreviewDRResponse, RuntimeArtifact, TenantTopologyMembership, TmsExtensionOverview, TmsRoutesResponse, TmsView, TopologyDetail, TopologyDocument, TopologyPreview, TopologyRevisionInfo, TopologySummary, TransportNode, TransportRoute, TriggerResult, UpdateDeliveryRequestInput, UserInfo, VersionCompareIncludedPackage, VersionCompareResponse, VersionCompareSummaryItem } from './model'
 import type { AggregateStatus, DeployState, ImportState, RequestState } from './statuses'
 
 export const GetDrCounts = () => {
@@ -98,6 +98,10 @@ export const GetTopology = (id: number) => {
   return http.get(`/api/v1/deliveryTopology/${id}`) as Promise<TopologyDetail>
 }
 
+export const GetTopologyTmsView = (id: number) => {
+  return http.get(`/api/v1/deliveryTopology/${id}/tmsView`, { silentError: true } as any) as Promise<TmsView>
+}
+
 export const GetTopologyRevisions = (id: number) => {
   return http.get(`/api/v1/deliveryTopology/${id}/revisions`) as Promise<TopologyRevisionInfo[]>
 }
@@ -125,6 +129,20 @@ export const UpdateTopologyYaml = (id: number, baseRevision: number, yaml: strin
   return http.put(`/api/v1/deliveryTopology/${id}`, yaml, {
     params: { baseRevision, dryRun },
     headers: { 'Content-Type': 'application/yaml' },
+    silentError: true,
+  }) as Promise<{ dryRun: boolean; result: TopologyPreview }>
+}
+
+export const CreateTopologyDocument = (doc: TopologyDocument, dryRun: boolean) => {
+  return http.post('/api/v1/deliveryTopology', doc, {
+    params: { dryRun },
+    silentError: true,
+  }) as Promise<{ dryRun: boolean; result: TopologyPreview }>
+}
+
+export const UpdateTopologyDocument = (id: number, baseRevision: number, doc: TopologyDocument, dryRun: boolean) => {
+  return http.put(`/api/v1/deliveryTopology/${id}`, doc, {
+    params: { baseRevision, dryRun },
     silentError: true,
   }) as Promise<{ dryRun: boolean; result: TopologyPreview }>
 }
