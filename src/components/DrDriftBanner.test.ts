@@ -85,6 +85,48 @@ describe('DrDriftBanner', () => {
     expect(wrapper.find('ui5-button').exists()).toBe(false)
   })
 
+  it('renders backend change kinds with from → to', () => {
+    const drift: DrDriftReport = {
+      computed: true,
+      snapRevision: 2,
+      nowRevision: 3,
+      changes: [
+        { kind: 'UPSTREAM_CHANGED', stage: 'prod', from: 'ctest', to: 'preprod' },
+        { kind: 'ENTRY_CHANGED', stage: 'prod', from: 'requireApproval=true', to: 'requireApproval=false' },
+        { kind: 'EXIT_CHANGED', stage: 'ctest', from: 'ALL', to: 'ANY' },
+        { kind: 'STAGE_ADDED', stage: 'canary', tenants: ['c1'] },
+      ],
+    }
+    const text = mount(DrDriftBanner, { props: { drift, frozen: false, canRefresh: true } }).text()
+
+    expect(text).toContain('Stage "prod" upstream changed: ctest → preprod')
+    expect(text).toContain('Stage "prod" entry gate changed: requireApproval=true → requireApproval=false')
+    expect(text).toContain('Stage "ctest" exit gate changed: ALL → ANY')
+    expect(text).toContain('+Stage "canary" added (c1)')
+    expect(text).not.toContain('_CHANGED')
+  })
+
+  it.each([
+    { kind: 'SOURCE_TENANT_CHANGED' as const, from: 'dev', to: 'dev-2', line: 'Source tenant changed: dev → dev-2' },
+    { kind: 'TRANSPORT_MODE_CHANGED' as const, from: 'TMS', to: 'DIRECT', line: 'Transport mode changed: TMS → DIRECT' },
+  ])('asks to recreate instead of refresh on $kind', ({ kind, from, to, line }) => {
+    const drift: DrDriftReport = { computed: true, snapRevision: 2, nowRevision: 3, changes: [{ kind, from, to }] }
+    const wrapper = mount(DrDriftBanner, { props: { drift, frozen: false, canRefresh: true } })
+
+    expect(wrapper.text()).toContain(line)
+    expect(wrapper.text()).toContain('recreate the delivery request')
+    expect(wrapper.text()).not.toContain('you can refresh')
+    expect(wrapper.find('ui5-button').exists()).toBe(false)
+  })
+
+  it('asks to recreate a draft whose bound topology was deleted', () => {
+    const deleted: DrDriftReport = { computed: true, topologyName: 'topo-b', changes: [], unavailable: 'TOPOLOGY_DELETED' }
+    const wrapper = mount(DrDriftBanner, { props: { drift: deleted, frozen: false, canRefresh: true } })
+
+    expect(wrapper.text()).toContain('recreate the delivery request')
+    expect(wrapper.find('ui5-button').exists()).toBe(false)
+  })
+
   it('renders TOPOLOGY_DELETED, TMS_UNREADABLE, and ruleTopologyNote', () => {
     const deleted: DrDriftReport = {
       computed: true,

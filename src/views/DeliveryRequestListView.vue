@@ -114,7 +114,7 @@ import ResolvedTopologyPanel from '@/components/ResolvedTopologyPanel.vue'
 import { deliveryRequestColumns, type ToolBar } from '@/service/consts'
 import { DeleteDeliveryRequest, GetDeliveryRequests, CreateDeliveryRequest, GetDeliveryRules, GetTopology, CurrentUser, GetDrCounts } from '@/service/api';
 import type { DeliveryRequest, DeliveryRule, TopologyDetail } from '@/service/model';
-import { isRecord, requestError } from '@/service/topologyGuards'
+import { issueMessages, requestError } from '@/service/topologyGuards'
 import { STATUS_FILTER_GROUPS, type StatusFilterKey } from '@/service/statuses';
 import { sortByOwnerAndDate } from '@/service/sort';
 import { useAuth } from '@/composables/useAuth'
@@ -325,14 +325,7 @@ export default defineComponent({
       } catch (e) {
         const err = requestError(e)
         if (Array.isArray(err.details) && err.details.length > 0) {
-          this.createErrors = err.details.map(item => {
-            if (isRecord(item) && typeof item.message === 'string') {
-              const stage = typeof item.stage === 'string' && item.stage ? ` [${item.stage}]` : ''
-              const code = typeof item.code === 'string' && item.code ? `${item.code}` : ''
-              return `${code}${stage}${code || stage ? ': ' : ''}${item.message}`
-            }
-            return String(item)
-          })
+          this.createErrors = issueMessages(err.details)
         } else {
           this.createErrors = [err.message]
         }

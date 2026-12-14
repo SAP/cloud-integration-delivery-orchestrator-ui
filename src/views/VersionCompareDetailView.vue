@@ -14,6 +14,7 @@ import type {
 } from '@/service/model'
 import { toLocalTime } from '@/service/consts'
 import type { HttpError } from '@/service/http'
+import { parseCreateDrError } from '@/service/createDrError'
 import { useAuth } from '@/composables/useAuth'
 
 import "@ui5/webcomponents/dist/Tag.js"
@@ -227,6 +228,7 @@ const createLoading = ref(false)
 const previewData = ref<PreviewDRResponse | null>(null)
 const createResult = ref<CreateDRFromMismatchResponse | null>(null)
 const createError = ref<HttpError | null>(null)
+const createErrorInfo = computed(() => parseCreateDrError(createError.value))
 
 // User selections in the dialog
 const drName = ref('')
@@ -679,13 +681,17 @@ onUnmounted(() => {
           <!-- Error banner (shown after failed create attempt) -->
           <div v-if="createError" class="dr-error-banner">
             <ui5-tag design="Negative">Error</ui5-tag>
-            <ui5-text style="color: var(--sapNegativeColor);">{{ createError.message }}</ui5-text>
+            <ui5-text style="color: var(--sapNegativeColor);">{{ createErrorInfo.hint || createError.message }}</ui5-text>
           </div>
 
-          <!-- Skip errors from failed create (if backend returned validation details) -->
+          <ul v-if="createErrorInfo.issues.length" class="dr-create-issues">
+            <li v-for="(msg, idx) in createErrorInfo.issues" :key="idx">{{ msg }}</li>
+          </ul>
+
+          <!-- Skipped artifacts when no artifact passed validation -->
           <ui5-panel
-            v-if="createError?.data?.errors?.length"
-            :header-text="`Validation Errors (${createError.data.errors.length})`"
+            v-if="createErrorInfo.skipErrors.length"
+            :header-text="`Validation Errors (${createErrorInfo.skipErrors.length})`"
             class="dr-category-panel dr-category-warn"
           >
             <ui5-table class="dr-artifact-table" no-data-text="">
@@ -694,7 +700,7 @@ onUnmounted(() => {
                 <ui5-table-header-cell>Package</ui5-table-header-cell>
                 <ui5-table-header-cell>Reason</ui5-table-header-cell>
               </ui5-table-header-row>
-              <ui5-table-row v-for="e in createError.data.errors" :key="`err-${e.artifactID}::${e.packageID}`">
+              <ui5-table-row v-for="e in createErrorInfo.skipErrors" :key="`err-${e.artifactID}::${e.packageID}`">
                 <ui5-table-cell><span class="dr-cell-ellipsis">{{ e.artifactID }}</span></ui5-table-cell>
                 <ui5-table-cell><span class="dr-cell-secondary">{{ e.packageID }}</span></ui5-table-cell>
                 <ui5-table-cell><ui5-tag design="Negative" style="font-size: 0.65rem;">{{ e.reason }}</ui5-tag></ui5-table-cell>
@@ -1128,6 +1134,13 @@ onUnmounted(() => {
   padding: 0.75rem;
   background: var(--sapErrorBackground);
   border-radius: 0.25rem;
+}
+
+.dr-create-issues {
+  margin: 0.25rem 0 0 1.25rem;
+  padding: 0;
+  font-size: 0.875rem;
+  color: var(--sapNegativeColor);
 }
 
 .dr-dialog-content {

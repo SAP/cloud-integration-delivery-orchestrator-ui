@@ -718,7 +718,8 @@ import {
   CancelDeliveryRequest,
   GetGitRepoConfig,
 } from '@/service/api'
-import { isRecord, requestError } from '@/service/topologyGuards'
+import { issueMessages, requestError } from '@/service/topologyGuards'
+import { driftRequiresRecreate } from '@/service/drift'
 import { CANCELLABLE_STATUSES, type ConditionType } from '@/service/statuses'
 import { toLocalTime } from '@/service/consts'
 import type { DeliveryRequest, DrDriftReport, CpiTenant, Package, Artifact, ArtifactTenantOperation, UserInfo, Condition } from '@/service/model'
@@ -918,16 +919,7 @@ export default {
     },
     extractIssueMessages(e: unknown): string[] {
       const err = requestError(e)
-      if (Array.isArray(err.details) && err.details.length > 0) {
-        return err.details.map(item => {
-          if (isRecord(item) && typeof item.message === 'string') {
-            const stage = typeof item.stage === 'string' && item.stage ? ` [${item.stage}]` : ''
-            const code = typeof item.code === 'string' && item.code ? item.code : ''
-            return `${code}${stage}${code || stage ? ': ' : ''}${item.message}`
-          }
-          return String(item)
-        })
-      }
+      if (Array.isArray(err.details) && err.details.length > 0) return issueMessages(err.details)
       return [err.message]
     },
     async loadDrift() {
@@ -1425,7 +1417,8 @@ export default {
         !this.deliveryRequest.ApprovedAt &&
         (this.deliveryRequest.AggregateStatus === 'PENDING' ||
           this.deliveryRequest.AggregateStatus === 'WAITING_APPROVAL') &&
-        this.hasScope('DeliveryRequest.Operate')
+        this.hasScope('DeliveryRequest.Operate') &&
+        !driftRequiresRecreate(this.driftReport)
       )
     },
     allOps(): ArtifactTenantOperation[] { //will not change unless refresh

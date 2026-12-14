@@ -696,8 +696,20 @@ export interface ResolvedTopology {
   report: { excluded?: TopologyExclusion[]; warnings?: TopologyIssue[] }
 }
 
+// Mirrors pkg/topology ChangeKind.
+export type TopologyChangeKind =
+  | 'TRANSPORT_MODE_CHANGED'
+  | 'SOURCE_TENANT_CHANGED'
+  | 'STAGE_ADDED'
+  | 'STAGE_REMOVED'
+  | 'UPSTREAM_CHANGED'
+  | 'ENTRY_CHANGED'
+  | 'EXIT_CHANGED'
+  | 'MEMBERS_ADDED'
+  | 'MEMBERS_REMOVED'
+
 export interface TopologyChange {
-  kind: string
+  kind: TopologyChangeKind
   stage?: string
   from?: string
   to?: string

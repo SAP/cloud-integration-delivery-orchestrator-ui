@@ -241,6 +241,25 @@ describe('DeliveryRequestView approval binds to the reviewed content sequence (P
     expect(wrapper.find('.content-changed-notice').exists()).toBe(false)
   })
 
+  it('hides Refresh Topology when the drift can only be resolved by recreating the DR', async () => {
+    vi.mocked(GetDeliveryRequest).mockResolvedValue(makeDr())
+    const refreshButtons = (w: Awaited<ReturnType<typeof mountView>>) =>
+      w.findAll('ui5-button').filter(b => b.text().includes('Refresh Topology'))
+
+    const withMemberDrift = await mountView()
+    expect(refreshButtons(withMemberDrift).length).toBeGreaterThan(0)
+    withMemberDrift.unmount()
+
+    vi.mocked(GetDrDrift).mockResolvedValue({
+      computed: true,
+      snapRevision: 2,
+      nowRevision: 3,
+      changes: [{ kind: 'SOURCE_TENANT_CHANGED', from: 'src', to: 'src-2' }],
+    })
+    const withSourceChange = await mountView()
+    expect(refreshButtons(withSourceChange)).toHaveLength(0)
+  })
+
   it('shows no review notice once the DR is approved', async () => {
     vi.mocked(GetDeliveryRequest)
       .mockResolvedValueOnce(makeDr({ contentSeq: 3 }))

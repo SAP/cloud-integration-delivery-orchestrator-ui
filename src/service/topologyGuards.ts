@@ -70,6 +70,19 @@ export function requestError(value: unknown, fallback = 'The request could not b
   }
 }
 
+// Formats backend Issue details (TOPOLOGY_RESOLUTION_BLOCKED, APPROVAL_VERIFICATION_FAILED, …)
+// as one "CODE [stage]: message" line each.
+export function issueMessages(details: unknown[]): string[] {
+  return details.map(item => {
+    if (isRecord(item) && isString(item.message)) {
+      const stage = isString(item.stage) && item.stage ? ` [${item.stage}]` : ''
+      const code = isString(item.code) && item.code ? item.code : ''
+      return `${code}${stage}${code || stage ? ': ' : ''}${item.message}`
+    }
+    return String(item)
+  })
+}
+
 export function readStringValue(target: unknown): string | undefined {
   return isRecord(target) && isString(target.value) ? target.value : undefined
 }

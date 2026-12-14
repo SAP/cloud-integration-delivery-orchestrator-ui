@@ -4,6 +4,7 @@ import '@ui5/webcomponents/dist/Button.js'
 import '@ui5/webcomponents/dist/MessageStrip.js'
 import '@ui5/webcomponents-icons/dist/refresh.js'
 import type { DrDriftChange, DrDriftReport } from '@/service/model'
+import { driftRequiresRecreate } from '@/service/drift'
 
 const props = defineProps<{
   drift: DrDriftReport | null
@@ -22,6 +23,8 @@ const visible = computed(() => {
   return Boolean(d.unavailable) || d.changes.length > 0 || Boolean(d.ruleTopologyNote)
 })
 
+const recreateRequired = computed(() => driftRequiresRecreate(props.drift))
+
 const revisionSummary = computed(() => {
   const d = props.drift
   if (!d || !d.snapRevision) return ''
@@ -36,7 +39,8 @@ const unavailableText = computed(() => {
   if (!d?.unavailable) return ''
   if (d.unavailable === 'TOPOLOGY_DELETED') {
     const name = d.topologyName ? ` "${d.topologyName}"` : ''
-    return `Bound topology${name} has been deleted — drift cannot be computed.`
+    const action = props.frozen ? '' : ' The resolved topology can no longer be refreshed; recreate the delivery request to use a current topology.'
+    return `Bound topology${name} has been deleted — drift cannot be computed.${action}`
   }
   if (d.unavailable === 'TMS_UNREADABLE') {
     return 'Central TMS is currently unreadable — topology drift cannot be computed.'
@@ -79,15 +83,15 @@ function formatChange(c: DrDriftChange): string[] {
       const members = c.tenants?.length ? ` (${c.tenants.join(', ')})` : ''
       return [`−Stage "${c.stage}" removed${members}`]
     }
-    case 'SOURCE_TENANT':
+    case 'SOURCE_TENANT_CHANGED':
       return [`Source tenant changed: ${c.from || '—'} → ${c.to || '—'}`]
-    case 'TRANSPORT_MODE':
+    case 'TRANSPORT_MODE_CHANGED':
       return [`Transport mode changed: ${c.from || '—'} → ${c.to || '—'}`]
-    case 'UPSTREAM':
+    case 'UPSTREAM_CHANGED':
       return [`Stage "${c.stage}" upstream changed: ${c.from || '—'} → ${c.to || '—'}`]
-    case 'ENTRY':
+    case 'ENTRY_CHANGED':
       return [`Stage "${c.stage}" entry gate changed: ${c.from || '—'} → ${c.to || '—'}`]
-    case 'EXIT':
+    case 'EXIT_CHANGED':
       return [`Stage "${c.stage}" exit gate changed: ${c.from || '—'} → ${c.to || '—'}`]
     default: {
       const stage = c.stage ? ` [${c.stage}]` : ''
@@ -116,6 +120,9 @@ function formatChange(c: DrDriftChange): string[] {
             <template v-if="frozen">
               This delivery request is frozen — if recreated now, the delivery scope would differ.
             </template>
+            <template v-else-if="recreateRequired">
+              The source tenant or transport mode has changed — the resolved topology cannot be refreshed; recreate the delivery request to use the current topology.
+            </template>
             <template v-else>
               Topology or environment has changed since this draft was resolved — you can refresh the resolved topology.
             </template>
@@ -123,7 +130,7 @@ function formatChange(c: DrDriftChange): string[] {
           <span v-if="revisionSummary" class="drift-rev">{{ revisionSummary }}</span>
         </div>
         <ui5-button
-          v-if="canRefresh"
+          v-if="canRefresh && !recreateRequired"
           icon="refresh"
           design="Emphasized"
           :disabled="refreshing"
